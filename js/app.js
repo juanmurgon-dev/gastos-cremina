@@ -19,8 +19,8 @@ import * as inventario from "./views/inventario.js";
 import * as capacitacion from "./views/capacitacion.js";
 
 // ⬇⬇ Al publicar una versión nueva: sube ESTE número y el CACHE en sw.js.
-export const APP_VERSION = "v3.400";
-export const APP_FECHA = "29 ago 2026";
+export const APP_VERSION = "v3.401";
+export const APP_FECHA = "16 oct 2026";
 
 // El icono ya no es un emoji: lo dibuja `iconos.js`. Un emoji lo pinta el
 // sistema operativo — cambia de estilo entre iOS y Android y mete colores

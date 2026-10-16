@@ -699,7 +699,7 @@ export function precioNormalizado(nombre) {
 // en tus tickets (emparejamiento difuso) y tomando su último precio de compra.
 // Devuelve { precio, insumo } — precio 0 si no encontró nada razonable.
 export function costoSugerido(nombre) {
-  const match = emparejarInsumo(nombre);
+  const match = emparejarInsumo(nombre, true);
   const precio = precioInsumo(match);
   return { precio, insumo: precio > 0 ? match : "" };
 }
@@ -2267,13 +2267,23 @@ export function buscarInsumos(query, limit = 8) {
   out.sort((a, b) => b.score - a.score || a.nombre.length - b.nombre.length);
   return out.slice(0, limit);
 }
-// El insumo existente más cercano a un nombre escrito (para no duplicar al agregar).
-// Solo unifica si el parecido es fuerte; si no, devuelve el nombre tal cual (insumo nuevo).
-export function emparejarInsumo(nombre) {
+// El insumo existente que corresponde a un nombre escrito (para no duplicar al agregar).
+// Por defecto solo unifica el MISMO insumo escrito distinto (acentos, mayúsculas,
+// espacios). Parecerse no basta: "Salchicha" no es "Sal", "Leche" no es "Leche
+// deslactosada" ni "Salsa roja" es "Salsa rosa" — así la requisición cambiaba el
+// insumo que elegiste. Los parecidos ya se ofrecen en la lista al escribir.
+// `flojo` conserva el emparejamiento amplio para sugerencias (ej. costoSugerido).
+export function emparejarInsumo(nombre, flojo = false) {
   const raw = (nombre || "").trim();
   if (!raw) return raw;
-  const hit = buscarInsumos(raw, 1)[0];
-  return (hit && hit.score >= 65) ? hit.nombre : raw;
+  if (flojo) {
+    const hit = buscarInsumos(raw, 1)[0];
+    return (hit && hit.score >= 65) ? hit.nombre : raw;
+  }
+  const q = normIns(raw);
+  const iguales = preciosPorInsumo().filter((i) => normIns(i.nombre) === q);
+  if (!iguales.length) return raw;
+  return (iguales.find((i) => i.nombre === raw) || iguales[0]).nombre;
 }
 
 // Busca un insumo por el CÓDIGO/SKU del proveedor (guardado en las líneas de tickets).
