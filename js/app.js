@@ -10,6 +10,7 @@ import * as usuarios from "./usuarios.js";
 import * as proveedores from "./proveedores.js";
 import * as onboarding from "./onboarding.js";
 import { ic } from "./iconos.js";
+import * as tema from "./tema.js";
 
 import * as inicio from "./views/inicio.js";
 import * as reportes from "./views/reportes.js";
@@ -19,7 +20,7 @@ import * as inventario from "./views/inventario.js";
 import * as capacitacion from "./views/capacitacion.js";
 
 // ⬇⬇ Al publicar una versión nueva: sube ESTE número y el CACHE en sw.js.
-export const APP_VERSION = "v3.401";
+export const APP_VERSION = "v3.402";
 export const APP_FECHA = "16 oct 2026";
 
 // El icono ya no es un emoji: lo dibuja `iconos.js`. Un emoji lo pinta el
@@ -263,6 +264,10 @@ function abrirMenu() {
       <div class="sub" style="margin:-8px 2px 14px;word-break:break-all">
         ${escaparHtml(usuarioActual?.email || "")}${etiquetaRol()}
       </div>
+      <div class="sub" style="margin:0 2px 6px;font-weight:600">Apariencia</div>
+      <div class="segmented" id="temaSel">
+        ${tema.TEMAS.map((t) => `<button type="button" data-tema="${t.k}"${tema.temaGuardado() === t.k ? ' class="act"' : ""}>${t.t}</button>`).join("")}
+      </div>
       <div class="menu-lista">
         ${puedePersonalizar ? `<button class="menu-item" data-a="marca"><span class="mi-ic">${ic("marca", 20)}</span><span class="mi-tx"><b>Personalizar marca</b><span class="sub">Cambiar logo y nombre del restaurante</span></span></button>` : ""}
         ${puedePersonalizar ? `<button class="menu-item" data-a="prefs"><span class="mi-ic">${ic("ajustes", 20)}</span><span class="mi-tx"><b>Preferencias</b><span class="sub">Cómo ves los datos de tu restaurante</span></span></button>` : ""}
@@ -277,6 +282,11 @@ function abrirMenu() {
   const cerrar = () => bg.remove();
   bg.addEventListener("click", (e) => { if (e.target === bg) cerrar(); });
   bg.querySelector("[data-cerrar]").addEventListener("click", cerrar);
+  // El tema cambia al instante y el menú se queda abierto para comparar.
+  bg.querySelectorAll("#temaSel [data-tema]").forEach((b) => b.addEventListener("click", () => {
+    tema.cambiarTema(b.dataset.tema);
+    bg.querySelectorAll("#temaSel [data-tema]").forEach((x) => x.classList.toggle("act", x === b));
+  }));
   bg.querySelectorAll(".menu-item").forEach((b) => b.addEventListener("click", () => {
     const a = b.dataset.a;
     cerrar();

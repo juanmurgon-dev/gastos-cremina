@@ -15,6 +15,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Platify" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- Tema fijado en Ajustes (js/tema.js), aplicado antes de pintar para que no parpadee. -->
+  <script>try { var t = localStorage.getItem("platify.tema"); if (t === "light" || t === "dark") document.documentElement.dataset.tema = t; } catch (e) {}</script>
 </head>
 <body>
   <div id="app">
