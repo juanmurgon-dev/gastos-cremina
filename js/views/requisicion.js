@@ -104,8 +104,17 @@ export function render(el) {
   // (De todos modos les saldrían en $0: la RLS no les da los tickets, que es
   //  de donde salen los precios. Esconderlo evita enseñar ceros confusos.)
   const sinPrecios = !store.esJefe();
-  const insumos = store.preciosPorInsumo();
-  const byName = new Map(insumos.map((i) => [i.nombre.toLowerCase(), i]));
+  // Índice de precios VIVO, no una foto al montar: la vista se dibuja en cuanto
+  // llega el rol, pero los tickets (de donde salen los precios) llegan después.
+  // Con la foto, todo lo que se agregaba entraba en $0 hasta cambiar de pestaña.
+  // Se rehace solo cuando el store recalcula preciosPorInsumo() (cambia el array).
+  let _insumos = null, _idx = null;
+  const indice = () => {
+    const arr = store.preciosPorInsumo();
+    if (arr !== _insumos) { _insumos = arr; _idx = new Map(arr.map((i) => [i.nombre.toLowerCase(), i])); }
+    return _idx;
+  };
+  const byName = { get: (k) => indice().get(k), values: () => indice().values() };
 
   // Solo redibuja desde el store cuando estamos en la LISTA (no pisa el editor).
   const unsub = store.subscribe(() => { if (vista === "lista") pintar(); });
