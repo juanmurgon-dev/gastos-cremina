@@ -1,6 +1,7 @@
 // Importador: sube los Excel de tu punto de venta (cortes diarios + reporte de artículos
 // semanal), los lee en el navegador y los carga a Supabase. Detecta el tipo solo.
 import { supabase } from "../supabase-init.js";
+import { invocarIA } from "../ia.js";
 import * as store from "../store.js";
 import { money } from "../store.js";
 import { ic } from "../iconos.js";
@@ -833,7 +834,7 @@ async function guardarKpiDesde(data) {
 
 async function procesarPDF(f, semanaBackup) {
   const pdfBase64 = await fileToBase64(f);
-  const { data, error } = await supabase.functions.invoke("extraer-reporte", { body: { pdfBase64 } });
+  const { data, error } = await invocarIA("extraer-reporte", { pdfBase64 });
   if (error) {
     let msg = error.message || String(error);
     if (error.context && typeof error.context.json === "function") {

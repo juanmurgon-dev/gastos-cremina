@@ -4,6 +4,7 @@ import { COLOR_AREA, money, totalTicket, fechaBonita } from "../store.js";
 import { crearEditor } from "./ticket-editor.js";
 import { descargarCSV } from "../csv.js";
 import { ic } from "../iconos.js";
+import { abrirFotoTicket } from "../fotos.js";
 
 export function render(el) {
   let orden = "gasto";   // "gasto" = lista por fecha del ticket · "subida" = agrupado por día de subida
@@ -114,7 +115,7 @@ export function render(el) {
     bg.innerHTML = `
       <div class="modal">
         <h2>Corregir ticket</h2>
-        ${t.fotoUrl ? `<a href="${t.fotoUrl}" target="_blank" class="pill" style="margin-bottom:12px">${ic("camara",14)} Ver foto</a>` : ""}
+        ${t.fotoUrl ? `<button type="button" class="pill ver-foto" style="margin-bottom:12px;cursor:pointer;font:inherit">${ic("camara",14)} Ver foto</button>` : ""}
         <div id="editor"></div>
         <div class="sub" style="margin:10px 2px 4px">
           ${t.creadoEn ? "Subido el <b>" + fechaHora(t.creadoEn) + "</b>" : ""}
@@ -130,6 +131,8 @@ export function render(el) {
     document.body.appendChild(bg);
 
     const ed = crearEditor(bg.querySelector("#editor"), t);
+    const ver = bg.querySelector(".ver-foto");
+    if (ver) ver.addEventListener("click", () => abrirFotoTicket(t.fotoUrl, t.proveedor || "Ticket"));
     const cerrar = () => bg.remove();
     bg.addEventListener("click", (e) => { if (e.target === bg) cerrar(); });
     bg.querySelector("[data-cerrar]").addEventListener("click", cerrar);

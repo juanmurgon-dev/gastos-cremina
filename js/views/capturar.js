@@ -1,5 +1,6 @@
 // Pantalla: capturar un ticket (con foto o escrito a mano).
 import { supabase } from "../supabase-init.js";
+import { invocarIA } from "../ia.js";
 import * as store from "../store.js";
 import { crearEditor } from "./ticket-editor.js";
 import { leerConTesseract, parsearTicketLocal } from "../ocr.js";
@@ -153,7 +154,7 @@ Cilantro 15"></textarea>
 
   async function analizar(payload) {
     paso("cargando");
-    const { data, error } = await supabase.functions.invoke("extraer-ticket", { body: payload });
+    const { data, error } = await invocarIA("extraer-ticket", payload);
     // El OCR y la visión vienen de una foto: si algo falla, volvemos a "foto".
     const step = (payload.imagenBase64 || payload.ocr) ? "foto" : "texto";
     if (error || (data && data.error)) {
@@ -226,7 +227,9 @@ Cilantro 15"></textarea>
         const { error: eUp } = await supabase.storage.from("tickets")
           .upload(nombre, fotoBlob, { contentType: "image/jpeg" });
         if (eUp) throw eUp;
-        fotoUrl = supabase.storage.from("tickets").getPublicUrl(nombre).data.publicUrl;
+        // Se guarda la ruta, no la URL pública. La pantalla pide un
+        // enlace de unos minutos cuando alguien quiere ver la foto.
+        fotoUrl = nombre;
       }
       const guardados = [];
       const lineasGasto = [];
