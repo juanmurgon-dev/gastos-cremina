@@ -8,6 +8,7 @@ import * as proveedores from "./proveedores.js";
 import * as ritmo from "./ritmo.js";
 import * as requisicion from "./requisicion.js";
 import { verFoto } from "../lightbox.js";
+import { abrirFotoTicket } from "../fotos.js";
 import * as plan from "../plan.js";
 import { ic } from "../iconos.js";
 
@@ -307,7 +308,7 @@ function renderPrecios(el) {
                 ? `<button type="button" class="edToggle" data-ix="${ix}" title="Corregir esta compra" style="flex:0 0 auto;background:none;border:none;cursor:pointer;line-height:0;color:var(--gris);padding:0 2px">${ic("editar",16)}</button>`
                 : `<span style="flex:0 0 auto;opacity:.25;line-height:0">${ic("editar",16)}</span>`}
               ${r.fotoTicket
-                ? `<a href="${escapar(r.fotoTicket)}" target="_blank" rel="noopener" title="Ver foto del ticket" style="flex:0 0 auto;text-decoration:none;line-height:0;color:var(--gris)" onclick="event.stopPropagation()">${ic("ticket",16)}</a>`
+                ? `<button type="button" class="ver-ticket-foto" data-ix="${ix}" title="Ver foto del ticket" aria-label="Ver foto del ticket" style="flex:0 0 auto;background:none;border:none;cursor:pointer;line-height:0;color:var(--gris);padding:0">${ic("ticket",16)}</button>`
                 : `<span title="Este ticket no tiene foto" style="flex:0 0 auto;opacity:.25;line-height:0">${ic("ticket",16)}</span>`}
             </div>
             ${r.ticketId ? `
@@ -419,6 +420,14 @@ function renderPrecios(el) {
     })();
 
     // ── Corregir una compra sin salir de aquí ──────────────────────────
+    bg.querySelectorAll(".ver-ticket-foto").forEach((b) => b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const r = item.registros[Number(b.dataset.ix)];
+      if (!r || !r.fotoTicket) return;
+      b.disabled = true;
+      try { await abrirFotoTicket(r.fotoTicket, r.proveedor || item.nombre); }
+      finally { b.disabled = false; }
+    }));
     bg.querySelectorAll(".edToggle").forEach((b) => b.addEventListener("click", (e) => {
       e.stopPropagation();
       const caja = bg.querySelector(`.edCompra[data-ix="${b.dataset.ix}"]`);

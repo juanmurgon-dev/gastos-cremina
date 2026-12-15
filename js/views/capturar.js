@@ -7,9 +7,8 @@ import { ic } from "../iconos.js";
 
 export function render(el, ctx) {
   const user = ctx.user;
-  let fotoBlob = null;   // la foto comprimida lista para subir
-  let fotoBase64 = null; // la misma en base64 para Claude
-  let fotoDataUrl = null; // dataURL para Tesseract
+  let fotoBlob = null;    // la foto comprimida lista para subir
+  let fotoDataUrl = null; // dataURL para leerla y para mostrarla al revisar
   let editores = [];     // editores creados tras la extracción
 
   el.innerHTML = `
@@ -58,9 +57,9 @@ Cilantro 15"></textarea>
     </div>
 
     <div id="paso-revisar" hidden>
+      <img id="rev-foto" alt="Foto del ticket" hidden style="width:100%;max-height:220px;object-fit:contain;border-radius:12px;margin-bottom:12px;background:var(--content2)" />
       <div id="msg"></div>
       <div id="editores"></div>
-      <button class="btn sec" id="mejorar-ia" hidden style="margin-top:6px">${ic("chispa",16)} Mejorar con IA</button>
       <button class="btn" id="guardar" style="margin-top:10px">Guardar</button>
       <button class="btn sec" id="descartar" style="margin-top:10px">Descartar</button>
     </div>
@@ -77,7 +76,7 @@ Cilantro 15"></textarea>
     if (!f) return;
     try {
       const r = await comprimir(f);
-      fotoBlob = r.blob; fotoBase64 = r.base64; fotoDataUrl = r.dataUrl;
+      fotoBlob = r.blob; fotoDataUrl = r.dataUrl;
       el.querySelector("#preview").src = r.dataUrl;
       paso("foto");
     } catch (err) {
@@ -92,9 +91,7 @@ Cilantro 15"></textarea>
   el.querySelector("#txt-analizar").addEventListener("click", () => {
     const texto = el.querySelector("#txt").value.trim();
     if (!texto) return;
-    fotoBlob = null; fotoBase64 = null; fotoDataUrl = null;
-    // Manual = 100% local (parser propio). NO llama a Claude, así funciona
-    // aunque la API esté sin cupo o sin internet. La IA queda solo para fotos.
+    fotoBlob = null; fotoDataUrl = null;
     // Modo laxo: lo escribió una persona, no una cámara. Acepta "jitomate 65"
     // sin exigir centavos, y de todos modos se le enseña para que lo revise.
     const local = parsearTicketLocal(texto, { laxo: true });
@@ -102,10 +99,8 @@ Cilantro 15"></textarea>
     mostrarRevision([local.lineas.length ? local : { ...local, lineas: [{}] }], "manual");
   });
 
-  // ── Analizar foto: Tesseract primero (gratis); Claude solo si hace falta ──
+  // ── Analizar foto: lectura en el celular y, si no se puede, a mano ──
   el.querySelector("#analizar").addEventListener("click", analizarFoto);
-  el.querySelector("#mejorar-ia").addEventListener("click", () =>
-    analizar({ imagenBase64: fotoBase64, mediaType: "image/jpeg" }));
 
   const setCarg = (t) => { const n = el.querySelector("#carg-txt"); if (n) n.textContent = t; };
 
@@ -116,88 +111,60 @@ Cilantro 15"></textarea>
     try {
       ocr = await leerConTesseract(fotoDataUrl, (p) => setCarg(`Leyendo el ticket… ${Math.round(p * 100)}%`));
     } catch (e) {
-      ocr = null; // Tesseract no cargó (p. ej. sin internet) → vamos con IA
+      ocr = null;
     }
 
     const texto = ocr && ocr.text ? ocr.text.trim() : "";
-
-    // Cascada de MENOR a MAYOR costo. La confianza de Tesseract es poco fiable,
-    // así que NO decidimos por ella: decidimos por si hay texto y si el parser
-    // local logra estructurarlo.
-    if (texto.length >= 25) {
-      // 1) GRATIS: Tesseract + parser local, cero API.
-      //
-      // La puerta es `local.confiable`, NO "sacó al menos una línea". Ese
-      // era el bug: el parser convertía casi cualquier renglón en artículo,
-      // así que siempre sacaba líneas, siempre pasaba, y la IA no se
-      // llamaba nunca. Entraban al inventario el RFC, el teléfono y la
-      // dirección del proveedor como si fueran mercancía.
-      //
-      // Ahora solo se acepta la lectura gratis cuando las líneas SUMAN lo
-      // que el propio ticket dice que suman. Si no cuadra, cuesta unos
-      // centavos de IA — mucho más barato que un inventario sucio.
-      const local = parsearTicketLocal(texto);
-      if (local.confiable) {
-        return mostrarRevision([local], "tesseract");
-      }
-      // 2) BARATO: hay texto pero no cuadró → Claude con TEXTO (sin imagen).
-      setCarg("Revisando con IA…");
-      const r = await analizar({ texto, ocr: true });
-      return r;
+    if (texto.length < 25) {
+      return mostrarRevision([{
+        lineas: [{}],
+        aviso: "No pude leer la foto. Escríbelo aquí: proveedor, fecha y cada artículo con su precio.",
+      }], "vacio");
     }
 
-    // 3) ÚLTIMO RECURSO (más caro): Tesseract no sacó casi nada → Claude lee la IMAGEN.
-    setCarg("No se leyó claro; usando IA (imagen)…");
-    return analizar({ imagenBase64: fotoBase64, mediaType: "image/jpeg" });
-  }
-
-  async function analizar(payload) {
-    paso("cargando");
-    const { data, error } = await supabase.functions.invoke("extraer-ticket", { body: payload });
-    // El OCR y la visión vienen de una foto: si algo falla, volvemos a "foto".
-    const step = (payload.imagenBase64 || payload.ocr) ? "foto" : "texto";
-    if (error || (data && data.error)) {
-      let detalle = (data && data.error) || (error && error.message) || "error desconocido";
-      // Si la función devolvió un error con cuerpo, sácalo para verlo en pantalla.
-      if (error && error.context && typeof error.context.text === "function") {
-        try {
-          const txt = await error.context.text();
-          try { const b = JSON.parse(txt); detalle = b.error || txt; } catch (e) { detalle = txt || detalle; }
-        } catch (e) {}
-      }
-      paso(step);
-      const cont = el.querySelector(`#paso-${step} .card`);
-      const prev = cont.querySelector(".error-box"); if (prev) prev.remove();
-      cont.insertAdjacentHTML("afterbegin",
-        `<div class="error-box">No pude leer el ticket: ${detalle}. Intenta con otra foto o escríbelo a mano.</div>`);
-      return;
+    // Solo se da por buena la lectura cuando las líneas suman lo que el
+    // ticket dice que suma. Si no cuadra, igual se enseña para corregirla
+    // a mano: no hay otro lector.
+    const local = parsearTicketLocal(texto);
+    if (!local.lineas.length) {
+      return mostrarRevision([{
+        ...local, lineas: [{}],
+        aviso: "No pude separar los artículos. Complétalos a mano, con la foto de referencia.",
+      }], "vacio");
     }
-    mostrarRevision((data && data.tickets) || [], "ia");
+    if (!local.confiable) {
+      local.aviso = "La suma no cuadra con el total del ticket. Revisa cada línea antes de guardar.";
+      return mostrarRevision([local], "revisar");
+    }
+    local.aviso = "";
+    mostrarRevision([local], "tesseract");
   }
 
   function mostrarRevision(tickets, fuente) {
     const cont = el.querySelector("#editores");
     const msg = el.querySelector("#msg");
+    const foto = el.querySelector("#rev-foto");
     cont.innerHTML = "";
     editores = [];
+    if (foto) {
+      if (fotoDataUrl) { foto.src = fotoDataUrl; foto.hidden = false; }
+      else { foto.removeAttribute("src"); foto.hidden = true; }
+    }
 
-    // El botón "Mejorar con IA" solo tiene sentido si hay foto que reprocesar.
-    el.querySelector("#mejorar-ia").hidden = !fotoBase64;
-
-    if (!tickets.length) {
-      msg.innerHTML = `<div class="aviso-box">No detecté ningún gasto. Corrígelo a mano o toca "Mejorar con IA".</div>`;
-    } else if (fuente === "manual") {
-      msg.innerHTML = `<div class="ok-box">Escrito a mano (sin internet ni IA). Revisa proveedor, fecha y montos, y guarda.</div>`;
+    if (fuente === "manual") {
+      msg.innerHTML = `<div class="ok-box">Escrito a mano. Revisa proveedor, fecha y montos, y guarda.</div>`;
     } else if (fuente === "tesseract") {
-      msg.innerHTML = `<div class="ok-box">Leí ${tickets.length} ticket(s) <b>gratis</b> con Tesseract. Revisa montos y área; si algo salió mal, toca "Mejorar con IA".</div>`;
+      msg.innerHTML = `<div class="ok-box">Leí ${tickets.length} ticket(s). Revisa montos y área antes de guardar.</div>`;
+    } else if (fuente === "vacio") {
+      msg.innerHTML = `<div class="aviso-box">${(tickets[0] && tickets[0].aviso) || "No pude leer la foto. Complétalo a mano."}</div>`;
     } else {
-      msg.innerHTML = `<div class="ok-box">Encontré ${tickets.length} ticket(s). Revisa y corrige si hace falta.</div>`;
+      msg.innerHTML = `<div class="aviso-box">Revisa el ticket antes de guardar. Si algo no cuadra, corrígelo.</div>`;
     }
 
     (tickets.length ? tickets : [{ lineas: [{}] }]).forEach((t) => {
       const card = document.createElement("div");
       card.className = "card";
-      if (t.aviso) card.innerHTML = `<div class="aviso-box">${t.aviso}</div>`;
+      if (t.aviso && fuente !== "vacio") card.innerHTML = `<div class="aviso-box">${t.aviso}</div>`;
       const holder = document.createElement("div");
       card.appendChild(holder);
       cont.appendChild(card);
@@ -226,7 +193,9 @@ Cilantro 15"></textarea>
         const { error: eUp } = await supabase.storage.from("tickets")
           .upload(nombre, fotoBlob, { contentType: "image/jpeg" });
         if (eUp) throw eUp;
-        fotoUrl = supabase.storage.from("tickets").getPublicUrl(nombre).data.publicUrl;
+        // Se guarda la ruta, no la URL pública. La pantalla pide un
+        // enlace de unos minutos cuando alguien quiere ver la foto.
+        fotoUrl = nombre;
       }
       const guardados = [];
       const lineasGasto = [];
@@ -294,10 +263,11 @@ Cilantro 15"></textarea>
   }
 
   function reset() {
-    fotoBlob = null; fotoBase64 = null; fotoDataUrl = null; editores = [];
+    fotoBlob = null; fotoDataUrl = null; editores = [];
     el.querySelector("#file").value = "";
     el.querySelector("#txt").value = "";
-    el.querySelector("#mejorar-ia").hidden = true;
+    const foto = el.querySelector("#rev-foto");
+    if (foto) { foto.removeAttribute("src"); foto.hidden = true; }
     const g = el.querySelector("#guardar"); g.disabled = false; g.textContent = "Guardar";
     paso("inicio");
   }

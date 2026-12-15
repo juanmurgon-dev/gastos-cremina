@@ -19,9 +19,11 @@ import * as insumos from "./views/insumos.js";        // + Requisición adentro
 import * as inventario from "./views/inventario.js";
 import * as capacitacion from "./views/capacitacion.js";
 
-// ⬇⬇ Al publicar una versión nueva: sube ESTE número y el CACHE en sw.js.
-export const APP_VERSION = "v3.402";
-export const APP_FECHA = "16 oct 2026";
+// ⬇⬇ Al publicar una versión nueva: sube ESTE número, version.txt y el CACHE en sw.js.
+// Los tres tienen que decir la misma versión. Si version.txt y APP_VERSION
+// no coinciden, la app se recarga una vez en cada visita.
+export const APP_VERSION = "v3.405";
+export const APP_FECHA = "14 dic 2026";
 
 // El icono ya no es un emoji: lo dibuja `iconos.js`. Un emoji lo pinta el
 // sistema operativo — cambia de estilo entre iOS y Android y mete colores
