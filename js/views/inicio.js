@@ -402,23 +402,31 @@ function metaCostoPct() {
   return c > 0 ? c : 35;
 }
 
-function estadoCosto(pct, meta, hayVenta) {
+function estadoCosto(pct, meta, hayVenta, esActual = true) {
   if (!hayVenta) return {
     clase: "estado-vacio", titulo: "Falta la venta", pct: "—",
-    detalle: "Sin cortes de esta semana no se puede decir si el gasto va bien.",
-    hacer: "Carga el corte del día. El gasto en insumos ya está, la venta no.",
+    detalle: esActual
+      ? "Sin cortes de esta semana no se puede decir si el gasto va bien."
+      : "Esa semana no tiene cortes de caja.",
+    hacer: esActual
+      ? "Carga el corte del día. El gasto en insumos ya está, la venta no."
+      : "No hay venta cargada para decidir sobre esa semana.",
   };
   const redondo = Math.round(pct);
   const metaR = Math.round(meta);
   if (pct <= meta) return {
     clase: "estado-bien", titulo: "Dentro de la meta", pct: redondo + "%",
     detalle: `Va en ${redondo}%. La meta es ${metaR}%. La venta es con IVA.`,
-    hacer: "Sigue capturando los tickets de hoy para que este número no se atrase.",
+    hacer: esActual
+      ? "Sigue capturando los tickets de hoy para que este número no se atrase."
+      : "Esa semana cerró dentro de la meta.",
   };
   return {
     clase: "estado-mal", titulo: "Arriba de la meta", pct: redondo + "%",
     detalle: `Va en ${redondo}%. La meta es ${metaR}%. La venta es con IVA.`,
-    hacer: "El gasto se está comiendo la venta. Revisa lo que subió de precio y frena lo que no sea urgente.",
+    hacer: esActual
+      ? "El gasto se está comiendo la venta. Revisa lo que subió de precio y frena lo que no sea urgente."
+      : "El gasto se comió la venta. Conviene no repetir ese patrón.",
   };
 }
 
@@ -617,105 +625,214 @@ function bloqueRentabilidad(desde, hasta) {
   </div>`;
 }
 
-// Inicio responde una sola pregunta: ¿qué hago con esta semana?
-// El orden es fijo. Comensales y rentabilidad solo aparecen si el
-// restaurante las tiene prendidas (plan / extras / ocultos).
+// "7–13 dic" o "30 nov – 6 dic". El lunes abre la semana.
+function etiquetaSemanaHumana(lun) {
+  const dom = new Date(lun);
+  dom.setDate(lun.getDate() + 6);
+  if (lun.getMonth() === dom.getMonth()) {
+    return `Semana ${lun.getDate()}–${dom.getDate()} ${MES_S[lun.getMonth()]}`;
+  }
+  return `Semana ${lun.getDate()} ${MES_S[lun.getMonth()]} – ${dom.getDate()} ${MES_S[dom.getMonth()]}`;
+}
+function etqBarra(lun) {
+  const dom = new Date(lun);
+  dom.setDate(lun.getDate() + 6);
+  if (lun.getMonth() === dom.getMonth()) return `${lun.getDate()}–${dom.getDate()} ${MES_S[lun.getMonth()]}`;
+  return `${lun.getDate()} ${MES_S[lun.getMonth()]}`;
+}
+
+// Inicio: el tablero de la semana (las mismas cuentas de antes) al frente,
+// con flechas para ver cualquier semana pasada. Las alertas de 3.408
+// quedan compactas debajo, y solo hablan de hoy cuando estás en la semana en curso.
 function renderOwner(el) {
+  let off = 0;
   const unsub = store.subscribe(pintar);
   pintar();
 
   function pintar() {
     if (!store.state.listo) { el.innerHTML = `<div class="vacio">Cargando…</div>`; return; }
-    const lun = lunesDeInicio(new Date());
-    const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
-    const desde = isoDe(lun), hasta = isoDe(dom);
+    const r = rangoPeriodo("semana", off);
+    const prev = rangoPeriodo("semana", off + 1);
     const hoy = store.hoyISO();
-    const finReal = hasta > hoy ? hoy : hasta;
-    if (plan.ve("c.comensales")) pedirCanal(desde, finReal, pintar);
+    const esActual = off === 0;
+    const finReal = (esActual && r.hasta > hoy) ? hoy : r.hasta;
+    if (plan.ve("c.comensales")) pedirCanal(r.desde, finReal, pintar);
 
-    const per = agregarRango(desde, finReal);
+    // Mismas cuentas que el tablero de antes de 3.408: la semana completa
+    // (de lunes a domingo). En la semana en curso los días que faltan no
+    // tienen cortes, así que el número es lo que va de la semana.
+    const per = agregarRango(r.desde, r.hasta);
+    const ingreso = per.ingreso, gasto = per.gasto, gastoVar = per.gastoVar;
+    const foodCost = ingreso > 0 ? gastoVar / ingreso * 100 : 0;
+    const dias = Math.max(1, Math.round((parseFecha(finReal) - parseFecha(r.desde)) / 86400000) + 1);
+    const fijos = store.gastoFijoMensual() / 30 * dias;
+    const utilidad = ingreso - gasto - fijos;
+    const sinDatos = ingreso === 0 && gasto === 0;
+    const colU = sinDatos ? "var(--gris)" : utilidad > 0 ? "var(--verde)" : utilidad < 0 ? "var(--rojo)" : "var(--tinta)";
+    const verdicto = sinDatos ? "Sin datos en esta semana" : utilidad > 0 ? "Vas ganando" : utilidad < 0 ? "Vas perdiendo" : "Vas a mano";
+    const costoCol = foodCost <= 35 ? "var(--verde)" : foodCost <= 45 ? "var(--amarillo)" : "var(--rojo)";
+    const gfSem = store.gastoFijoMensual() / 30 * 7;
+
+    // Comparación: la semana en curso contra los mismos días de la anterior
+    // (si no, un martes siempre "baja" frente a una semana cerrada). Una
+    // semana ya cerrada se compara completa contra la completa.
+    let dVenta = null, dPct = null, cmpTxt = "";
+    if (esActual) {
+      const diasCmp = diasDeSemana(r.lunes);
+      const este = store.semanaParcial(r.lunes, diasCmp);
+      const antLun = new Date(r.lunes); antLun.setDate(antLun.getDate() - 7);
+      const ant = store.semanaParcial(antLun, diasCmp);
+      dVenta = ant.venta > 0 ? (este.venta - ant.venta) / ant.venta : null;
+      const pctAnt = ant.venta > 0 ? ant.gastoVar / ant.venta * 100 : null;
+      const pctEste = este.venta > 0 ? este.gastoVar / este.venta * 100 : null;
+      dPct = pctAnt != null && pctEste != null ? pctEste - pctAnt : null;
+      cmpTxt = `Contra los mismos ${diasCmp} día${diasCmp === 1 ? "" : "s"} de la semana pasada`;
+    } else {
+      const ant = agregarRango(prev.desde, prev.hasta);
+      dVenta = ant.ingreso > 0 ? (ingreso - ant.ingreso) / ant.ingreso : null;
+      const pctAnt = ant.ingreso > 0 ? ant.gastoVar / ant.ingreso * 100 : null;
+      dPct = pctAnt != null && ingreso > 0 ? foodCost - pctAnt : null;
+      cmpTxt = "Contra la semana anterior, ya cerrada";
+    }
+
     const meta = metaCostoPct();
-    const pct = per.ingreso > 0 ? per.gastoVar / per.ingreso * 100 : null;
-    const est = estadoCosto(pct || 0, meta, per.ingreso > 0);
-    const serie = serieOcho();
-    const actual = serie[serie.length - 1];
-    const alzas = alzasRecientes();
-    const plat = platillosDeLaSemana(desde, hasta);
-    const dias = diasDeSemana(lun);
+    const est = estadoCosto(foodCost, meta, ingreso > 0, esActual);
 
-    const semanasHtml = [...serie].reverse().map((s) => {
-      const venta = s.esActual ? s.pIngreso : s.ingreso;
-      const costo = s.esActual ? s.pPct : s.pct;
-      return `<div class="semana-fila">
-        <span>${esc(store.fechaDMA(s.lun).slice(0, 5))}${s.esActual ? `<span class="sub" style="display:block">en curso</span>` : ""}</span>
-        <span>${kmoney(venta)} ${flecha(s.dVenta)}</span>
-        <span style="text-align:right">${costo == null ? "—" : Math.round(costo) + "%"} ${flecha(s.dPct, { puntos: true, invertida: true })}</span>
-      </div>`;
-    }).join("");
+    const N = 8;
+    const serie = [];
+    for (let i = N - 1; i >= 0; i--) {
+      const rr = rangoPeriodo("semana", off + i);
+      serie.push({ lun: rr.lunes, etq: etqBarra(rr.lunes), vista: i === 0, ...agregarRango(rr.desde, rr.hasta) });
+    }
+    const maxSerie = Math.max(1, ...serie.map((s) => s.ingreso));
+
+    const metaWk = store.metaDeSemana(r.desde);
+    const pctMeta = metaWk > 0 ? Math.min(100, 100 * gastoVar / metaWk) : 0;
+    const cMeta = pctMeta >= 100 ? "var(--rojo)" : pctMeta >= 85 ? "var(--amarillo)" : "var(--verde)";
+
+    const diarios = productosDeSemana(r.desde, r.hasta);
+    const propios = diarios.length ? filasProducto(diarios) : filasProducto(agregadoSemanal(r.desde, r.hasta));
+    const plat = (propios.length || !esActual) ? { filas: propios, viejo: false, desde: r.desde } : platillosDeLaSemana(r.desde, r.hasta);
+    const alzas = esActual ? alzasRecientes().slice(0, 3) : [];
 
     const preciosHtml = alzas.length ? alzas.map((i) => {
       const f = i.registros && i.registros[0] && i.registros[0].fecha;
       return `<div class="precio-fila">
-        <span><b>${esc(i.nombre)}</b><span class="sub" style="display:block">${f ? store.fechaDMA(f) : ""} · ${esc(i.unidad || "unidad")}</span></span>
-        <span class="tend-baja" aria-label="subió ${Math.round(i.variacion * 100)} por ciento">▲ ${Math.round(i.variacion * 100)}% · ${money(i.precioActual)}</span>
+        <span><b>${esc(i.nombre)}</b><span class="sub" style="display:block">${f ? store.fechaDMA(f) : ""}</span></span>
+        <span class="tend-baja" aria-label="subió ${Math.round(i.variacion * 100)} por ciento">▲ ${Math.round(i.variacion * 100)}%</span>
       </div>`;
-    }).join("") : `<p class="sub" style="margin:0">Ningún insumo de costo de venta subió 8% o más en las últimas compras.</p>`;
+    }).join("") : "";
 
     const platillosHtml = plat.filas.length ? `
-      ${plat.viejo ? `<div class="aviso-box">Estos platillos son de la semana del ${esc(store.fechaDMA(plat.desde))}, no de esta. La venta por platillo de la semana todavía no está.</div>` : ""}
+      ${plat.viejo ? `<p class="sub">Estos platillos son de la semana del ${esc(store.fechaDMA(plat.desde))}, no de la que estás viendo.</p>` : ""}
       ${plat.filas.map((p, i) => `<div class="platillo-fila"><span><b>${i + 1}. ${esc(p.producto)}</b></span><span>${Math.round(p.u)} · ${kmoney(p.venta)}</span></div>`).join("")}
-    ` : `<p class="sub" style="margin:0">Todavía no hay platillos de esta semana. Cuando entre el reporte del día, aquí ves qué empujar.</p>`;
+    ` : `<p class="sub" style="margin:0">Esta semana no tiene venta por platillo.</p>`;
 
-    const actuar = plan.ve("c.actuar") ? `<div class="slab">
+    const actuar = (esActual && plan.ve("c.actuar")) ? `<div class="slab">
       <h2 style="margin-bottom:9px">Para actuar</h2>
       ${avisosParaActuar().map((a, i, arr) => `<div style="font-size:13.5px;padding:9px 0;line-height:1.45${i < arr.length - 1 ? ";border-bottom:1px solid rgba(14,58,57,.13)" : ""}">${a}</div>`).join("")}
     </div>` : "";
 
     el.innerHTML = `
-      <section class="card" aria-labelledby="sem-tit">
-        <h2 id="sem-tit" style="margin-bottom:2px">Esta semana</h2>
-        <p class="sub" style="margin:0 0 10px">${esc(store.etiquetaSemana(lun))} · ${dias === 1 ? "llevas 1 día" : "llevas " + dias + " días"}</p>
-        <div class="decision-estado ${est.clase}" role="status">
-          <div class="decision-pct">${est.pct}</div>
-          <div><b>${est.titulo}</b><div class="sub">${est.detalle}</div></div>
+      <div class="card" style="padding:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <button type="button" class="btn sec chico" id="sem-ant" aria-label="Semana anterior">${ic("izq", 16)}</button>
+          <div style="flex:1;text-align:center" aria-live="polite">
+            <div id="sem-tit" style="font-weight:700;font-size:16px">${esc(etiquetaSemanaHumana(r.lunes))}</div>
+            <div class="sub" style="font-size:11px">${esActual ? `En curso · llevas ${dias} día${dias === 1 ? "" : "s"}` : "Semana cerrada"}</div>
+          </div>
+          <button type="button" class="btn sec chico" id="sem-sig" aria-label="Semana siguiente"${esActual ? " disabled" : ""}>${ic("der", 16)}</button>
         </div>
-        <div class="row-stats">
-          <div class="stat"><div class="n">${kmoney(per.ingreso)}</div><div class="l">Venta${info.icono("ventaSemana")}</div></div>
-          <div class="stat"><div class="n">${kmoney(per.gastoVar)}</div><div class="l">Insumos${info.icono("costoInsumos")}</div></div>
+        <label class="campo" style="margin:10px 0 0"><span>Ir a una fecha</span>
+          <input id="ir-fecha" type="date" value="${r.desde}" max="${hoy}" />
+        </label>
+      </div>
+
+      <section class="card" style="text-align:center;padding:18px 16px" aria-labelledby="util-tit">
+        <div id="util-tit" class="sub" style="text-transform:uppercase;letter-spacing:.09em;font-size:10.5px">Utilidad de la semana${info.icono("utilidad")}</div>
+        <div style="font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:${colU}">${sinDatos ? "—" : money(utilidad)}</div>
+        <div style="font-weight:700;color:${colU}">${verdicto}${esActual && !sinDatos ? " (en curso)" : ""}</div>
+        <div class="row-stats" style="margin-top:14px;text-align:left">
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px);color:var(--verde-claro)">${kmoney(ingreso)}</div><div class="l">Ingreso${info.icono("ventaSemana")}</div></div>
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px)">${kmoney(gasto)}</div><div class="l">Gasto</div></div>
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px)">${kmoney(gastoVar)}</div><div class="l">Gasto variable</div></div>
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px);color:${ingreso > 0 ? costoCol : "var(--gris)"}">${ingreso > 0 ? Math.round(foodCost) + "%" : "—"}</div><div class="l">Food cost${info.icono("costoInsumos")}</div></div>
         </div>
-        <p class="sub" style="margin:10px 0 0">Contra los mismos ${dias} día${dias === 1 ? "" : "s"} de la semana pasada: venta ${flecha(actual.dVenta)}, costo ${flecha(actual.dPct, { puntos: true, invertida: true })}.</p>
-        <p style="margin:8px 0 0;font-size:14px"><b>Qué hacer:</b> ${est.hacer}</p>
-        ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:8px">${per.sinDesglose} ticket(s) sin desglose cuentan enteros como insumo, así que el % sale más alto de lo real. Ábrelos en Insumos → Tickets.</p>` : ""}
+        <p class="sub" style="margin:10px 0 0;text-align:left">${cmpTxt}: venta ${flecha(dVenta)}, costo ${flecha(dPct, { puntos: true, invertida: true })}.</p>
+        <div class="decision-estado ${est.clase}" role="status" style="margin-top:12px;text-align:left">
+          <div><b>${est.titulo}</b> · ${est.pct}<div class="sub">${est.hacer}</div></div>
+        </div>
+        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">Food cost = gasto variable ÷ ingreso. El gasto operativo no entra. La venta es con IVA.</p>
+        ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:6px;text-align:left">${per.sinDesglose} ticket(s) por ${money(per.montoSinDesglose)} no tienen líneas, así que cuentan enteros como variable y el food cost sale más alto de lo real.</p>` : ""}
+        ${gfSem === 0 ? `<p class="sub" style="margin-top:8px;text-align:left">Registra tus gastos fijos (Más → Gastos → Fijos) para la utilidad real.</p>` : ""}
       </section>
 
       <section class="card" aria-labelledby="hist-tit">
-        <h2 id="hist-tit">Ocho semanas</h2>
-        <p class="sub" style="margin-top:-6px">Venta y % de costo variable. La flecha es contra la semana previa. En la de hoy, contra los mismos días.</p>
-        <div class="semana-fila mesero-head" style="border-bottom:1px solid var(--divider)">
-          <span>Semana</span><span>Venta</span><span style="text-align:right">Costo</span>
-        </div>
-        ${semanasHtml}
-      </section>
-
-      <section class="card" aria-labelledby="precio-tit">
-        <h2 id="precio-tit">Subió de precio</h2>
-        <p class="sub" style="margin-top:-6px">Insumos de costo de venta que subieron 8% o más contra su compra anterior, en los últimos 60 días.</p>
-        ${preciosHtml}
-        <button type="button" class="btn sec" id="ir-precios" style="margin-top:12px">Ver precios</button>
-      </section>
-
-      <section class="card" aria-labelledby="plat-tit">
-        <h2 id="plat-tit">Platillos de la semana</h2>
-        <p class="sub" style="margin-top:-6px">Los que más se vendieron. Empuja estos.</p>
-        ${platillosHtml}
+        <h2 id="hist-tit" style="margin-bottom:8px">Tendencia · ocho semanas${info.icono("tendencia")}</h2>
+        ${serie.map((s) => {
+          const c = s.ingreso > 0 ? s.gastoVar / s.ingreso * 100 : 0;
+          return `<div class="barra-row"${s.vista ? ' style="font-weight:700" aria-current="true"' : ""}>
+            <span class="etq" style="width:92px;font-size:12px">${esc(s.etq)}</span>
+            <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * s.ingreso / maxSerie)}%;background:var(--verde-claro);opacity:${opac(s.ingreso, maxSerie)}"></span></span>
+            <span class="val" style="width:108px">${kmoney(s.ingreso)} · <span style="color:${s.ingreso > 0 ? (c <= 35 ? "var(--verde)" : c <= 45 ? "var(--amarillo)" : "var(--rojo)") : "var(--gris)"}">${s.ingreso > 0 ? Math.round(c) + "%" : "—"}</span></span>
+          </div>`;
+        }).join("")}
+        <div class="leyenda"><span><i style="background:var(--verde-claro)"></i>Ingreso</span><span>% = costo de insumos</span></div>
       </section>
 
       ${actuar}
-      ${plan.ve("c.comensales") ? bloqueComensales(desde, hasta) : ""}
-      ${plan.ve("c.rentabilidad") ? bloqueRentabilidad(desde, hasta) : ""}`;
 
+      ${esActual ? `<section class="card" aria-labelledby="precio-tit">
+        <h2 id="precio-tit">Subió de precio</h2>
+        <p class="sub" style="margin-top:-6px">Los que más subieron (8% o más) en los últimos 60 días.</p>
+        ${preciosHtml || `<p class="sub" style="margin:0">Ningún insumo de costo de venta subió 8% o más.</p>`}
+        <button type="button" class="btn sec" id="ir-precios" style="margin-top:12px">Ver precios</button>
+      </section>` : ""}
+
+      <section class="card" aria-labelledby="plat-tit">
+        <h2 id="plat-tit">Platillos de la semana</h2>
+        <p class="sub" style="margin-top:-6px">Los que más se vendieron${esActual ? ". Empuja estos." : " en la semana que estás viendo."}</p>
+        ${platillosHtml}
+      </section>
+
+      <section class="card" aria-labelledby="meta-tit">
+        <h2 id="meta-tit" style="margin-bottom:8px">Meta de compras${info.icono("metaCompras")}</h2>
+        <div class="barra-track" style="height:12px"><span class="barra-fill" style="width:${pctMeta}%;background:${cMeta}"></span></div>
+        <p class="sub" style="margin-top:6px">${metaWk > 0 ? `Gasto variable ${money(gastoVar)} de ${money(metaWk)} · ${Math.round(pctMeta)}% usado` : "Esta semana no tiene meta de compras."}</p>
+        ${esActual ? `<div class="fila" style="margin-top:10px;gap:8px">
+          <label class="campo" style="margin:0;flex:1"><span class="sub">Meta de esta semana en adelante (MXN)</span>
+            <input id="meta" type="number" step="any" inputmode="decimal" value="${metaWk || ""}" />
+          </label>
+          <button class="btn sec" id="guardarMeta" style="flex:none;width:auto;align-self:end">Guardar</button>
+        </div>
+        <div id="okMeta"></div>` : `<p class="sub">La meta se cambia desde la semana en curso.</p>`}
+      </section>
+
+      ${plan.ve("c.comensales") ? bloqueComensales(r.desde, r.hasta) : ""}
+      ${plan.ve("c.rentabilidad") ? bloqueRentabilidad(r.desde, r.hasta) : ""}`;
+
+    el.querySelector("#sem-ant").addEventListener("click", () => { off++; pintar(); });
+    const sig = el.querySelector("#sem-sig");
+    if (sig && !esActual) sig.addEventListener("click", () => { off = Math.max(0, off - 1); pintar(); });
+    el.querySelector("#ir-fecha").addEventListener("change", (e) => {
+      const v = e.target.value;
+      if (!v) return;
+      const lun = lunesDeInicio(parseFecha(v));
+      const lun0 = lunesDeInicio(new Date());
+      const diff = Math.round((lun0 - lun) / (7 * 86400000));
+      off = Math.max(0, diff);
+      pintar();
+    });
     const ir = el.querySelector("#ir-precios");
     if (ir) ir.addEventListener("click", () => { location.hash = "#/insumos?s=precios"; });
+    const gm = el.querySelector("#guardarMeta");
+    if (gm) gm.addEventListener("click", async () => {
+      const v = num(el.querySelector("#meta").value);
+      try {
+        await store.guardarMetaSemana(r.desde, v);
+        el.querySelector("#okMeta").innerHTML = `<div class="ok-box" style="margin-top:10px">Meta guardada para esta semana en adelante.</div>`;
+      } catch (err) { alert("No pude guardar: " + ((err && err.message) || err)); }
+    });
   }
 
   return unsub;
