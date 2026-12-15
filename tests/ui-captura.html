@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>prueba captura</title>
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <div id="ed"></div>
+  <pre id="out">cargando</pre>
+  <script type="module">
+    import * as store from "../js/store.js";
+    import { crearEditor } from "../js/views/ticket-editor.js";
+    import { htmlAvisos, tituloAvisos } from "../js/confirmar.js";
+
+    const out = document.getElementById("out");
+    const fallos = [];
+    const ok = (cond, msg) => { if (!cond) fallos.push(msg); };
+
+    store.state.tickets = [
+      { id: "t1", proveedor: "El Florido", fecha: "2026-12-01", total: 46.9, lineas: [
+        { descripcion: "Hielo King Ice", unidad: "pz", precio_unitario: 28.9, monto: 28.9, cantidad: 1, area: "barra", tipo: "costo de venta" },
+      ]},
+      { id: "t2", proveedor: "El Florido", fecha: "2026-12-04", total: 40, lineas: [
+        { descripcion: "hielo king ice", unidad: "pz", precio_unitario: 46.9, monto: 46.9, cantidad: 1, area: "barra", tipo: "costo de venta" },
+      ]},
+      { id: "t3", proveedor: "El Florido", fecha: "2026-12-06", total: 46.9, lineas: [
+        { descripcion: "hielo king ice", unidad: "pz", precio_unitario: 46.9, monto: 46.9, cantidad: 1, area: "barra", tipo: "costo de venta" },
+      ]},
+    ];
+    store.state.config = { proveedorAlias: {}, proveedoresDir: [{ id: "p1", nombre: "El Florido" }] };
+
+    const cont = document.getElementById("ed");
+    const ed = crearEditor(cont, { proveedor: "", fecha: "2026-12-06", lineas: [{}] });
+    const prov = cont.querySelector("[data-prov]");
+    prov.value = "El Florido";
+    prov.dispatchEvent(new Event("input", { bubbles: true }));
+
+    const botones = [...cont.querySelectorAll("[data-hab-i]")];
+    ok(botones.length === 1, "debe haber una sola sugerencia, no dos por las mayúsculas");
+    ok(/hielo king ice/i.test(botones[0].textContent), "la sugerencia muestra el hielo");
+    ok(/46\.90|\$46/.test(botones[0].textContent), "muestra el último precio");
+    botones[0].click();
+
+    const v = ed.getValue();
+    ok(v.lineas.length === 1, "queda una línea");
+    ok(v.lineas[0].descripcion.toLowerCase() === "hielo king ice", "la línea tomó el nombre");
+    ok(v.lineas[0].unidad === "pz", "la línea tomó la unidad");
+    ok(Number(v.lineas[0].precio_unitario) === 46.9, "la línea tomó el precio");
+
+    const avisos = store.avisosAlGuardar([{
+      proveedor: "el florido",
+      fecha: "2026-12-06",
+      total: 46.9,
+      lineas: [{ descripcion: "hielo king ice", unidad: "pz", precio_unitario: 60, monto: 60, cantidad: 1 }],
+    }]);
+    ok(avisos.duplicados.length === 1, "avisa el ticket repetido");
+    ok(avisos.alzas.length === 1, "avisa la alza de más del 8%");
+    ok(tituloAvisos(avisos) === "Revisa antes de guardar", "título cuando hay las dos cosas");
+    const html = htmlAvisos(avisos);
+    ok(html.includes("hielo king ice") && html.includes("Ya hay un ticket"), "el texto está en español");
+
+    out.textContent = fallos.length ? ("FALLO\n" + fallos.join("\n")) : "PASÓ";
+    document.title = fallos.length ? "FALLO" : "PASÓ";
+  </script>
+</body>
+</html>

@@ -4,6 +4,8 @@
 // ─────────────────────────────────────────────────────────────
 import * as plan from "./plan.js";
 import { supabase } from "./supabase-init.js";
+import { rutaDeFoto } from "./foto-ruta.js";
+import { alzasProveedor, buscarDuplicado, claveNombre, sugerenciasDeCompras } from "./captura-ayuda.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -187,6 +189,17 @@ async function cargarMiOrg() {
   // no debe dibujar ninguna pantalla — no sabe a quién se la está enseñando.
   state.rolCargado = true;
   notify();
+}
+
+// Org con la que se nombra la foto en Storage. Si la sesión ya la trae,
+// esa. Si no (la consulta de miembros falló al arrancar), se pregunta una
+// vez más: sin ella la foto iría a la raíz del bucket y la policy la rechaza.
+export async function orgIdParaFotos() {
+  if (state.orgId) return state.orgId;
+  const { data, error } = await supabase.from("miembros").select("org_id").limit(1);
+  const id = !error && data && data[0] && data[0].org_id;
+  if (id) state.orgId = id;
+  return state.orgId || "";
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1538,8 +1551,16 @@ export async function renombrarInsumo(viejo, nuevoNombre, nuevaUnidad, nuevoCodi
 }
 
 export async function borrarTicket(id) {
+  const t = state.tickets.find((x) => x.id === id);
+  const ruta = t ? rutaDeFoto(t.fotoUrl) : "";
   const { error } = await supabase.from("tickets").delete().eq("id", id);
   if (error) throw error;
+  // La fila ya no está. La foto se quita después: si la policy no deja
+  // (archivo viejo en la raíz, antes de la migración), el ticket igual
+  // queda borrado y el archivo se puede quitar cuando la policy lo permita.
+  if (ruta) {
+    try { await supabase.storage.from("tickets").remove([ruta]); } catch (_) { /* el ticket ya se fue */ }
+  }
   await cargarTickets();
 }
 
@@ -1942,6 +1963,57 @@ export async function fusionarProveedores(origen, destino) {
 
 // Todos los tickets de un proveedor (por nombre canónico, respetando las
 // unificaciones), del más reciente al más viejo.
+// Insumos que este proveedor ya vendió: un botón por nombre (sin
+// distinguir mayúsculas) con la unidad y el precio de la última compra.
+// No modifica los tickets viejos.
+export function comprasHabituales(proveedor) {
+  const escrito = (proveedor || "").trim();
+  if (escrito.length < 2) return [];
+  const match = mejorMatchProveedor(escrito);
+  const nombre = (match && match.nombre) || escrito;
+  const clave = normProv(canonProv(nombre));
+  if (!clave) return [];
+  return sugerenciasDeCompras(state.tickets, (t) => t.proveedor && normProv(canonProv(t.proveedor)) === clave);
+}
+
+// Antes de guardar: alzas de precio (>= 8% contra la compra anterior de
+// ese proveedor) y un ticket ya existente con el mismo proveedor, fecha
+// y total. No bloquea; la pantalla pregunta y deja seguir.
+export function avisosAlGuardar(borradores, { excluirIds = [] } = {}) {
+  const alzas = [];
+  const duplicados = [];
+  const saltar = new Set(excluirIds || []);
+  const extras = [];
+  for (const t of borradores || []) {
+    const escrito = (t.proveedor || "").trim();
+    const match = escrito ? mejorMatchProveedor(escrito) : null;
+    const nombre = (match && match.nombre) || escrito;
+    const clave = normProv(canonProv(nombre));
+    const fecha = t.fecha || hoyISO();
+    const total = num(t.total);
+    if (clave) {
+      const delProv = state.tickets.filter((x) => !saltar.has(x.id) && normProv(canonProv(x.proveedor)) === clave);
+      for (const a of alzasProveedor(t.lineas || [], delProv)) {
+        alzas.push({ ...a, proveedor: nombre || escrito });
+      }
+      const candidatos = [
+        ...state.tickets.filter((x) => !saltar.has(x.id)).map((x) => ({
+          id: x.id,
+          claveProv: normProv(canonProv(x.proveedor)),
+          fecha: x.fecha,
+          total: num(x.total),
+        })),
+        ...extras,
+      ];
+      if (buscarDuplicado(candidatos, { claveProv: clave, fecha, total })) {
+        duplicados.push({ proveedor: nombre || escrito, fecha, total });
+      }
+    }
+    extras.push({ id: "nuevo", claveProv: clave, fecha, total });
+  }
+  return { alzas, duplicados };
+}
+
 export function ticketsDeProveedor(nombre) {
   const k = normProv(canonProv(nombre));
   if (!k) return [];
@@ -2238,9 +2310,7 @@ function lev(a, b) {
 }
 
 // ── Búsqueda de insumos (fuzzy: sin acentos, tolera errores de dedo) ────
-export function normIns(s) {
-  return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
-}
+export function normIns(s) { return claveNombre(s); }
 // Insumos existentes parecidos a la consulta, rankeados (mejor primero).
 export function buscarInsumos(query, limit = 8) {
   const lista = preciosPorInsumo();

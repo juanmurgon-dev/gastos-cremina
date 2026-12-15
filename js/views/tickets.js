@@ -5,6 +5,7 @@ import { crearEditor } from "./ticket-editor.js";
 import { descargarCSV } from "../csv.js";
 import { ic } from "../iconos.js";
 import { abrirFotoTicket } from "../fotos.js";
+import { confirmar, htmlAvisos, tituloAvisos } from "../confirmar.js";
 
 export function render(el) {
   let orden = "gasto";   // "gasto" = lista por fecha del ticket · "subida" = agrupado por día de subida
@@ -141,6 +142,11 @@ export function render(el) {
       const b = e.target; b.disabled = true; b.textContent = "Guardando…";
       try {
         const v = ed.getValue();
+        const avisos = store.avisosAlGuardar([v], { excluirIds: [id] });
+        if (avisos.alzas.length || avisos.duplicados.length) {
+          const sigue = await confirmar(tituloAvisos(avisos), htmlAvisos(avisos));
+          if (!sigue) { b.disabled = false; b.textContent = "Guardar"; return; }
+        }
         await store.actualizarTicket(id, { proveedor: v.proveedor, fecha: v.fecha, lineas: v.lineas, total: v.total });
         cerrar();
       } catch (err) {
