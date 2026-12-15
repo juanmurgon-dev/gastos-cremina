@@ -11,13 +11,13 @@ const EXPL = {
     t: "Utilidad estimada",
     q: "Una aproximación de lo que queda en la semana. No es la utilidad contable: no usa inventario.",
     c: "Venta sin IVA − compras del periodo − la parte de los gastos fijos de esos días.",
-    d: "Si el corte no trae venta neta, se estima como la venta con IVA ÷ 1.16. La venta con IVA se sigue mostrando para que cuadre con el corte. Los fijos salen de Gastos → Fijos.",
+    d: "La venta sin IVA es la venta del corte dividida entre 1 más la tasa del restaurante. Si no la cambiaste, la tasa es 8%. El IVA que trae Parrot por producto no entra en esta cuenta. La venta con IVA se sigue mostrando para que cuadre con el corte. Los fijos salen de Gastos → Fijos.",
   },
   costoInsumos: {
     t: "Compras de costo de venta %",
     q: "De cada $100 de venta sin IVA, cuánto se fue en compras marcadas como costo de venta. No es el food cost: ese nombre queda para el costo real o de receta.",
     c: "Gasto variable ÷ venta sin IVA × 100. Sano ≤ 35%, ojo 36–45%, alto arriba de 45%.",
-    d: "Solo entran las líneas con tipo costo de venta. La limpieza y el piso no entran si están como operativo. Si el día no tiene venta neta guardada, la venta sin IVA es la del corte ÷ 1.16.",
+    d: "Solo entran las líneas con tipo costo de venta. La limpieza y el piso no entran si están como operativo. La venta sin IVA es la del corte dividida entre 1 más la tasa del restaurante (8% si no la cambiaste).",
   },
   venderDia: {
     t: "Vender/día para ganar",

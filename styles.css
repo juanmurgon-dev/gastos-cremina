@@ -111,7 +111,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body {
-  margin: 0; min-height: 100%;
+  margin: 0; min-height: 100%; max-width: 100%;
+  overflow-x: hidden;
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   touch-action: manipulation; overscroll-behavior-y: none;
 }
@@ -142,6 +143,9 @@ header.top {
   border-bottom: 1px solid var(--divider);
   display: flex; align-items: center; justify-content: space-between;
   padding: 12px 16px; gap: 8px; padding-top: max(12px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  min-width: 0;
 }
 header.top .logo-img { height: 22px; width: auto; display: block; }
 header.top .quien { font-size: var(--fs-tiny); color: var(--default-500); }
@@ -156,13 +160,20 @@ header.top .quien { font-size: var(--fs-tiny); color: var(--default-500); }
 .hamb:active { background: var(--default-100); transform: scale(.94); }
 .hamb svg { display: block; }
 
-main.vista { flex: 1; width: 100%; max-width: 680px; margin: 0 auto; padding: 16px 16px 104px; overflow-x: hidden; }
+main.vista {
+  flex: 1; width: 100%; max-width: 680px; margin: 0 auto; min-width: 0;
+  padding: 16px 16px 104px; overflow-x: hidden;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
 
 /* ── Barra inferior ────────────────────────────────────────── */
 nav.tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
   background: var(--background); border-top: 1px solid var(--divider);
   display: flex; justify-content: space-around; padding: 6px 4px var(--safe-b);
+  padding-left: max(4px, env(safe-area-inset-left));
+  padding-right: max(4px, env(safe-area-inset-right));
 }
 nav.tabs a {
   position: relative; flex: 1; min-width: 0; text-align: center; text-decoration: none;
@@ -189,6 +200,7 @@ nav.tabs a .tab-badge {
   background: var(--content1); border: none;
   border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
   padding: 16px; margin-bottom: 12px;
+  max-width: 100%; min-width: 0; overflow-wrap: anywhere;
 }
 .card h2 { font-family: var(--display); font-size: var(--fs-md); font-weight: 700; margin: 0 0 12px; }
 .sub { color: var(--default-500); font-size: var(--fs-sm); line-height: var(--lh-sm); }
@@ -199,15 +211,16 @@ nav.tabs a .tab-badge {
 .rule { height: 1px; background: var(--divider); border: 0; margin: 14px 0; }
 
 /* Losa crema — se queda de la v4: es la voz de la marca */
-.slab { background: var(--slab-bg); color: var(--slab-tinta); border-radius: var(--radius-lg); padding: 15px 16px; margin-bottom: 12px; box-shadow: var(--shadow-sm); }
+.slab { background: var(--slab-bg); color: var(--slab-tinta); border-radius: var(--radius-lg); padding: 15px 16px; margin-bottom: 12px; box-shadow: var(--shadow-sm); max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .slab h2 { margin-bottom: 9px; }
 
 /* ── La cifra ──────────────────────────────────────────────── */
-.cifra {
+.cifra, .cifra-semana {
   font-family: var(--display); font-weight: 800;
-  font-size: clamp(32px, 10.5vw, 42px); line-height: .96;
-  letter-spacing: -.035em; color: var(--foreground);
-  font-variant-numeric: tabular-nums; display: inline-block;
+  font-size: clamp(28px, 10vw, 40px); line-height: 1.05;
+  letter-spacing: -.03em; color: var(--foreground);
+  font-variant-numeric: tabular-nums; display: block;
+  max-width: 100%; overflow-wrap: anywhere;
 }
 .cifra .sym { font-size: .52em; font-weight: 700; vertical-align: .42em; margin-right: .06em; color: var(--default-500); }
 .cifra .dec { font-size: .5em; font-weight: 700; vertical-align: .42em; color: var(--default-500); }
@@ -216,16 +229,19 @@ nav.tabs a .tab-badge {
 
 .stat { text-align: left; min-width: 0; }
 .stat .n { font-family: var(--display); font-weight: 800; font-size: clamp(16px, 5vw, 21px); line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.stat .l { font-size: var(--fs-tiny); line-height: var(--lh-tiny); color: var(--default-500); margin-top: 4px; }
-.row-stats { display: flex; gap: 12px; }
-.row-stats > * { flex: 1; min-width: 0; }
+.stat .l { font-size: var(--fs-tiny); line-height: var(--lh-tiny); color: var(--default-500); margin-top: 4px; overflow-wrap: anywhere; }
+.row-stats { display: flex; flex-wrap: wrap; gap: 12px 10px; min-width: 0; max-width: 100%; }
+.row-stats > * { flex: 1 1 7.2rem; min-width: 0; max-width: 100%; }
 .row-stats > * + * { border-left: 1px solid var(--divider); padding-left: 12px; }
+@media (max-width: 430px) {
+  .row-stats > * + * { border-left: 0; padding-left: 0; }
+}
 
 .kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
 .kv:last-child { border-bottom: 0; }
 .kv .k { font-size: var(--fs-sm); color: var(--foreground); min-width: 0; }
 .kv .k small { display: block; font-size: var(--fs-tiny); color: var(--default-500); margin-top: 2px; }
-.kv .v { font-weight: 600; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kv .v { font-weight: 600; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 
 /* ── Botones: el sistema de variantes de HeroUI ────────────── */
 .btn {
@@ -256,7 +272,7 @@ nav.tabs a .tab-badge {
 label.campo { display: block; margin-bottom: 12px; }
 label.campo > span { display: block; font-size: var(--fs-tiny); color: var(--default-600); font-weight: 500; margin-bottom: 6px; }
 input, select, textarea {
-  width: 100%; font-family: var(--sans); font-size: 16px;
+  width: 100%; max-width: 100%; min-width: 0; font-family: var(--sans); font-size: 16px;
   min-height: 40px; padding: 9px 12px;
   border: 2px solid transparent; border-radius: var(--radius-md);
   background: var(--default-100); color: var(--foreground);
@@ -266,8 +282,8 @@ input::placeholder, textarea::placeholder { color: var(--default-400); }
 input:hover, select:hover, textarea:hover { background: var(--default-200); }
 input:focus, select:focus, textarea:focus { outline: none; background: var(--default-100); border-color: var(--foreground); }
 select option { color: var(--foreground); }
-.fila { display: flex; gap: 10px; }
-.fila > * { flex: 1; }
+.fila { display: flex; gap: 10px; min-width: 0; max-width: 100%; }
+.fila > * { flex: 1; min-width: 0; max-width: 100%; }
 
 /* ── Tabs con cursor deslizante ────────────────────────────── */
 .segmented {
@@ -288,19 +304,19 @@ select option { color: var(--foreground); }
 .pill.dot::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: currentColor; opacity: .9; }
 
 /* ── Progress ──────────────────────────────────────────────── */
-.barra-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: var(--fs-sm); }
-.barra-row .etq { width: 92px; flex-shrink: 0; }
-.barra-track { flex: 1; display: block; background: var(--default-200); border-radius: 999px; height: 8px; overflow: hidden; }
-.barra-fill { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; }
-.barra-row .val { width: 88px; text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.barra-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: var(--fs-sm); min-width: 0; max-width: 100%; }
+.barra-row .etq { width: auto; flex: 0 1 38%; max-width: 46%; min-width: 0; overflow-wrap: anywhere; }
+.barra-track { flex: 1 1 24px; min-width: 16px; display: block; background: var(--default-200); border-radius: 999px; height: 8px; overflow: hidden; }
+.barra-fill { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; max-width: 100%; }
+.barra-row .val { width: auto; flex: 0 1 42%; max-width: 48%; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; overflow-wrap: anywhere; }
 
 /* ── Gráfica de columnas ───────────────────────────────────── */
-.colchart { display: flex; align-items: flex-end; gap: 6px; height: 158px; padding-top: 18px; overflow-x: auto; }
-.colwrap { flex: 1 0 32px; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
+.colchart { display: flex; align-items: flex-end; gap: 6px; height: 158px; padding-top: 18px; overflow-x: auto; max-width: 100%; min-width: 0; }
+.colwrap { flex: 1 0 44px; min-width: 44px; max-width: 72px; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
 .colbar-track { width: 100%; flex: 1; display: flex; align-items: flex-end; }
 .colbar { width: 72%; margin: 0 auto; border-radius: var(--radius-sm) var(--radius-sm) 4px 4px; min-height: 3px; position: relative; transition: height .3s ease; background: var(--grafica); }
-.colbar .cval { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--default-500); white-space: nowrap; font-weight: 600; }
-.collbl { font-size: 10px; color: var(--default-500); margin-top: 6px; text-align: center; line-height: 1.15; height: 24px; overflow: hidden; }
+.colbar .cval { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 9px; color: var(--default-500); font-weight: 600; max-width: 64px; overflow: hidden; }
+.collbl { font-size: 10px; color: var(--default-500); margin-top: 6px; text-align: center; line-height: 1.15; min-height: 24px; max-width: 100%; overflow-wrap: anywhere; }
 .colwrap.max .colbar { background: var(--warning-500) !important; }
 .leyenda { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: var(--fs-tiny); color: var(--default-500); }
 .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
@@ -315,7 +331,7 @@ select option { color: var(--foreground); }
 .ticket:active { transform: scale(.98); }
 .ticket .cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ticket .prov { font-weight: 600; font-size: var(--fs-sm); }
-.ticket .monto { font-family: var(--display); font-weight: 700; font-size: var(--fs-sm); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ticket .monto { font-family: var(--display); font-weight: 700; font-size: var(--fs-sm); letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; text-align: right; }
 .ticket .meta { color: var(--default-500); font-size: var(--fs-tiny); margin-top: 3px; }
 .ticket .aviso { color: var(--warning-700); font-size: var(--fs-tiny); margin-top: 6px; display: flex; align-items: flex-start; gap: 5px; }
 
@@ -352,7 +368,9 @@ select option { color: var(--foreground); }
   border: none; border-radius: var(--radius-md);
   padding: 12px 14px; font-size: var(--fs-sm); line-height: var(--lh-sm);
   margin-bottom: 12px; display: flex; align-items: flex-start; gap: 9px;
+  max-width: 100%; min-width: 0; overflow-wrap: anywhere;
 }
+.aviso-box > *, .error-box > *, .ok-box > * { min-width: 0; }
 .aviso-box { background: var(--warning-100); color: var(--warning-800); }
 .error-box { background: var(--danger-100);  color: var(--danger-700); }
 .ok-box    { background: var(--success-100); color: var(--success-700); }
@@ -553,38 +571,54 @@ nav.tabs a:focus-visible, .menu-item:focus-visible, .btn:focus-visible {
 .decision-estado {
   display: flex; align-items: center; gap: 12px; text-align: left;
   border-radius: var(--radius-md); padding: 12px 14px; margin: 4px 0 12px;
+  max-width: 100%; min-width: 0; overflow-wrap: anywhere;
 }
+.decision-estado > * { min-width: 0; max-width: 100%; }
 .decision-pct {
-  font-family: var(--display); font-weight: 800; flex: none;
-  font-size: clamp(34px, 11vw, 46px); letter-spacing: -.03em; line-height: .9;
+  font-family: var(--display); font-weight: 800; flex: 0 1 auto;
+  font-size: clamp(28px, 10vw, 40px); letter-spacing: -.03em; line-height: .9;
+  min-width: 0; max-width: 46%; overflow-wrap: anywhere;
 }
 .estado-bien { background: var(--success-100); color: var(--success-700); }
 .estado-mal { background: var(--danger-100); color: var(--danger-700); }
 .estado-vacio { background: var(--default-100); color: var(--default-700); }
 .decision-estado .sub { color: inherit; opacity: .85; }
 .semana-fila {
-  display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 8px;
+  display: grid; grid-template-columns: minmax(0, 72px) minmax(0, 1fr) minmax(0, auto); gap: 8px;
   align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--divider);
-  font-variant-numeric: tabular-nums; font-size: 13.5px;
+  font-variant-numeric: tabular-nums; font-size: 13.5px; min-width: 0; max-width: 100%;
 }
 .semana-fila:last-child { border-bottom: 0; }
 .tend-sube { color: var(--success-600); font-weight: 700; }
 .tend-baja { color: var(--danger-600); font-weight: 700; }
-.mesero-tabla { display: flex; flex-direction: column; }
+.mesero-tabla { display: flex; flex-direction: column; max-width: 100%; min-width: 0; overflow-x: auto; }
 .mesero-fila {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px;
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, .6fr) minmax(0, .7fr); gap: 6px;
   align-items: center; padding: 10px 0; border-bottom: 1px solid var(--divider); font-size: 13px;
+  min-width: 0; max-width: 100%;
 }
-.mesero-fila .num { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.mesero-fila .num { text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .mesero-head {
   font-size: 10.5px; font-weight: 700; text-transform: uppercase;
   letter-spacing: .05em; color: var(--default-500); padding-bottom: 4px;
 }
 .mesero-fila.es-destacado {
-  background: var(--success-100); margin: 0 -8px; padding: 10px 8px; border-radius: 10px; border-bottom: 0;
+  background: var(--success-100); margin: 0; padding: 10px 8px; border-radius: 10px; border-bottom: 0;
 }
 .platillo-fila, .precio-fila {
   display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
   padding: 9px 0; border-bottom: 1px solid var(--divider); font-size: 14px;
+  min-width: 0; max-width: 100%;
 }
+.platillo-fila > *, .precio-fila > * { min-width: 0; overflow-wrap: anywhere; }
 .platillo-fila:last-child, .precio-fila:last-child { border-bottom: 0; }
+
+/* En el teléfono un hijo flex no se encoge solo: la tarjeta crece
+   y el margen la recorta. min-width:0 la deja bajar de línea. */
+.shell { max-width: 100%; min-width: 0; }
+.ticket, .linea-edit, .segmented, .menu-item, .kv, .semana-fila > * { min-width: 0; max-width: 100%; }
+.ticket .cab > *, .segmented > * { min-width: 0; }
+main.vista [style*="display:flex"] > *,
+main.vista [style*="display:grid"] > * { min-width: 0; max-width: 100%; }
+main.vista div:has(> table) { max-width: 100%; min-width: 0; overflow-x: auto; }
+img, svg, video, canvas { max-width: 100%; }

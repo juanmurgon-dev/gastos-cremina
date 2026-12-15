@@ -6,7 +6,7 @@ import * as plan from "./plan.js";
 import { supabase } from "./supabase-init.js";
 import { rutaDeFoto } from "./foto-ruta.js";
 import { alzasProveedor, buscarDuplicado, claveNombre, sugerenciasDeCompras } from "./captura-ayuda.js";
-import { ventaNetaDe } from "./venta-neta.js";
+import { tasaIvaDe, ventaNetaDe } from "./venta-neta.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -1686,7 +1686,10 @@ export function avisoFechaTicket(iso) {
   return "";
 }
 
-export function ventaNetaCorte(c) { return ventaNetaDe(c); }
+export function tasaIva() { return tasaIvaDe(state.config); }
+
+// Venta con IVA ÷ (1 + tasa). No lee venta_neta ni impuestos.
+export function ventaNetaCorte(c) { return ventaNetaDe(c, tasaIva()); }
 
 // ── Helpers de dinero / número / fecha ──────────────────────
 export function num(v) {
@@ -1903,8 +1906,9 @@ export function ventasSemanas(n) {
     const dom = new Date(lunes);
     dom.setDate(lunes.getDate() + 6);
     const desde = toISO(lunes), hasta = toISO(dom);
-    const venta = cortesEnRango(desde, hasta).reduce((a, c) => a + num(c.ventas_total), 0);
-    const ventaNeta = cortesEnRango(desde, hasta).reduce((a, c) => a + ventaNetaCorte(c), 0);
+    const delRango = cortesEnRango(desde, hasta);
+    const venta = delRango.reduce((a, c) => a + num(c.ventas_total), 0);
+    const ventaNeta = delRango.reduce((a, c) => a + ventaNetaCorte(c), 0);
     const ts = ticketsEnRango(desde, hasta);
     const gasto = ts.reduce((a, t) => a + gastoTicket(t), 0);        // total (para utilidad)
     const gastoVar = ts.reduce((a, t) => a + gastoVariable(t), 0);   // solo costo de venta (meta/costo %)

@@ -182,7 +182,7 @@ comment on column public.cortes.ventas_total is
 comment on column public.cortes.impuestos is
   'IVA del día, guardado en positivo. En el Resumen de Parrot el impuesto viene en negativo: la app lo guarda en valor absoluto.';
 comment on column public.cortes.venta_neta is
-  'Venta sin IVA. Si es null, la app estima ventas_total / 1.16. La del Resumen de Parrot manda sobre la suma del detalle por producto.';
+  'Dato crudo de Parrot. La app no lo usa para la venta sin IVA: esa es ventas_total ÷ (1 + config.tasaIva).';
 comment on column public.cortes.origen is
   'parrot o manual. Null en cortes cargados antes de esta columna.';
 

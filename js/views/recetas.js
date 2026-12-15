@@ -16,7 +16,8 @@ const num = (x) => { const n = parseFloat(x); return isNaN(n) ? 0 : n; };
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const colorMargen = (pct) => pct == null ? "var(--sub)" : pct >= 65 ? "var(--verde)" : pct >= 45 ? "var(--warning-600)" : "var(--rojo)";
 const colorFood = (pct) => pct == null ? "var(--sub)" : pct <= 35 ? "var(--verde)" : pct <= 50 ? "var(--warning-600)" : "var(--rojo)";
-const IVA = 0.16; // precio de venta al público asumido con IVA; food cost sobre precio neto
+// Precio sin IVA = precio de carta ÷ (1 + tasa del restaurante). El IVA
+// por producto que guarda Parrot no entra en esta cuenta.
 const redondo = (n) => Math.round(n * 100) / 100;
 
 // Reduce una foto (para que pese poco antes de guardarla en base64).
@@ -237,7 +238,7 @@ export function render(el) {
     function metrica(p, costos) {
       const tiene = store.recetasDe(p.producto).length > 0;
       const costo = costos.has(p.producto) ? costos.get(p.producto) : null;   // costo por porción (recalcularTodos)
-      const neto = p.precio > 0 ? p.precio / (1 + IVA) : 0;
+      const neto = p.precio > 0 ? p.precio / (1 + store.tasaIva()) : 0;
       const foodPct = tiene && costo != null && costo > 0 && neto > 0 ? costo / neto * 100 : null;
       const margPct = tiene && costo != null && neto > 0 ? (neto - costo) / neto * 100 : null;
       let nSin = 0, nTot = 0;
@@ -274,13 +275,13 @@ export function render(el) {
         </div>
         <input type="file" id="fcsv" accept=".csv,text/csv" style="display:none" />
         <input id="bq" placeholder="Buscar platillo…" style="margin:6px 0 8px" value="${esc(st.q)}" />
-        <div id="chips" class="fila" style="gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px"></div>
-        <div class="fila" style="gap:8px">
-          <select id="fcat" style="flex:1;margin-bottom:12px">
+        <div id="chips" class="fila" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+        <div class="fila" style="gap:8px;flex-wrap:wrap">
+          <select id="fcat" style="flex:1 1 160px;margin-bottom:12px">
             <option value="todas"${st.cat === "todas" ? " selected" : ""}>Todas las categorías</option>
             ${cats.map((c) => `<option value="${esc(c)}"${st.cat === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
           </select>
-          <select id="forden" style="flex:1;margin-bottom:12px">
+          <select id="forden" style="flex:1 1 160px;margin-bottom:12px">
             <option value="venta"${st.orden === "venta" ? " selected" : ""}>↕ Más vendido</option>
             <option value="costo"${st.orden === "costo" ? " selected" : ""}>Más costoso</option>
             <option value="margen"${st.orden === "margen" ? " selected" : ""}>Mejor margen</option>
@@ -381,7 +382,7 @@ export function render(el) {
           <option value="Barra"${stPrep.area === "Barra" ? " selected" : ""}>Barra de café y bebidas (${nBarra})</option>
           ${nSin ? `<option value="sin"${stPrep.area === "sin" ? " selected" : ""}>Sin área (${nSin})</option>` : ""}
         </select>` : ""}
-        ${lista.length ? `<div id="chipsP" class="fila" style="gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px"></div>` : ""}
+        ${lista.length ? `<div id="chipsP" class="fila" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>` : ""}
         <div id="lp"></div>
       </div>`;
 
@@ -635,13 +636,14 @@ export function render(el) {
       // promedio mezcla el platillo con sus versiones más caras.
       const promVendido = plat ? num(plat.precioProm) : 0;
       const precioVenta = precioCarta > 0 ? precioCarta : promVendido;
-      const precioNeto = precioVenta / (1 + IVA);
+      const tasa = store.tasaIva();
+      const precioNeto = precioVenta / (1 + tasa);
       const margen = precioNeto - costoPorcion;
       const margPct = precioNeto > 0 ? margen / precioNeto * 100 : null;
       const foodPct = precioNeto > 0 ? costoPorcion / precioNeto * 100 : null;
       // Precio sugerido por % de MARGEN (sobre precio neto): precio_neto = costo / (1 − margen%).
       const mgObj = num(objetivo);
-      const sugConIva = (mgObj > 0 && mgObj < 100 ? costoPorcion / (1 - mgObj / 100) : 0) * (1 + IVA);
+      const sugConIva = (mgObj > 0 && mgObj < 100 ? costoPorcion / (1 - mgObj / 100) : 0) * (1 + tasa);
 
       cont.innerHTML = `
         ${datalist}${dlUnidades}
@@ -692,7 +694,7 @@ export function render(el) {
             ${esPrep
               ? `<div class="fila" style="justify-content:space-between"><span class="sub">Costo por ${esc(unidadRinde || "unidad")}</span><b>${money(costoUnit)}</b></div>`
               : `<div class="fila" style="justify-content:space-between"><span class="sub">Costo por porción</span><b>${money(costoPorcion)}</b></div>
-                 <div class="fila" style="justify-content:space-between"><span class="sub">Precio venta (s/IVA)</span><b>${money(precioNeto)}</b></div>
+                 <div class="fila" style="justify-content:space-between"><span class="sub">Precio venta (sin IVA)</span><b>${money(precioNeto)}</b></div>
                  <div class="fila" style="justify-content:space-between"><span class="sub">Food cost</span><b style="color:${colorFood(foodPct)}">${foodPct != null ? foodPct.toFixed(0) + "%" : "—"}</b></div>
                  <div class="fila" style="justify-content:space-between"><span class="sub">Margen por porción</span><b style="color:${colorMargen(margPct)}">${money(margen)}${margPct != null ? " · " + margPct.toFixed(0) + "%" : ""}</b></div>
                  <div class="fila" style="justify-content:space-between;align-items:center;margin-top:6px;border-top:1px dashed var(--linea);padding-top:8px">

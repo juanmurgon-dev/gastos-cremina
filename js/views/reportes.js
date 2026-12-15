@@ -157,13 +157,19 @@ function renderVariables(el) {
 
 // Gráfica de columnas verticales: compara el gasto de las últimas 12 semanas
 // de un vistazo. La semana de mayor gasto se resalta en dorado.
+function etiquetaCol(etq) {
+  const m = String(etq || "").match(/(\d{2})\/(\d{2})\/\d{4}\s*[–-]\s*(\d{2})\/(\d{2})/);
+  if (!m) return String(etq || "");
+  const mes = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  if (m[2] === m[4]) return `${Number(m[1])}–${Number(m[3])}<br>${mes[Number(m[2])] || ""}`;
+  return `${Number(m[1])}/${Number(m[2])}<br>${Number(m[3])}/${Number(m[4])}`;
+}
 function columnas(semanas) {
   const max = Math.max(1, ...semanas.map((s) => s.total));
   const maxVal = Math.max(...semanas.map((s) => s.total));
   const cols = semanas.map((s) => {
     const h = Math.max(2, Math.round(100 * s.total / max));
     const esMax = s.total === maxVal && s.total > 0;
-    const [d1, d2] = s.etiqueta.split(" ");
     return `
       <div class="colwrap${esMax ? " max" : ""}">
         <div class="colbar-track">
@@ -171,7 +177,7 @@ function columnas(semanas) {
             ${s.total > 0 ? `<span class="cval">${kmoney(s.total)}</span>` : ""}
           </div>
         </div>
-        <div class="collbl">${d1 || ""}<br>${d2 || ""}</div>
+        <div class="collbl">${etiquetaCol(s.etiqueta)}</div>
       </div>`;
   }).join("");
   return `<div class="colchart">${cols}</div>

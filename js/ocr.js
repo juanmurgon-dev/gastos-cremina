@@ -2,6 +2,8 @@
 // de abajo arma las líneas. Quien llama enseña el resultado para corregirlo
 // a mano. No hay otro lector.
 
+import { TASA_IVA_DEFAULT } from "./venta-neta.js";
+
 let _tessPromise = null;
 async function cargarTesseract() {
   if (!_tessPromise) _tessPromise = import("https://esm.sh/tesseract.js@5.1.1");
@@ -228,7 +230,9 @@ export function parsearTicketLocal(texto, { laxo = false } = {}) {
     motivo = "saqué menos de dos artículos";
   } else if (!total && !subtotal) {
     motivo = "el ticket no muestra un total contra el cual comprobar";
-  } else if (cerca(suma, total) || cerca(suma, subtotal) || cerca(suma * 1.16, total) || cerca(suma * 1.08, total)) {
+  // La tasa de frontera solo pregunta si la lectura cuadra con el total.
+  // No calcula la venta neta.
+  } else if (cerca(suma, total) || cerca(suma, subtotal) || cerca(suma * (1 + TASA_IVA_DEFAULT), total)) {
     confiable = true;
   } else {
     motivo = `mis líneas suman ${suma.toFixed(2)} y el ticket dice ${(total || subtotal).toFixed(2)}`;

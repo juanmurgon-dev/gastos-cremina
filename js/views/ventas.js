@@ -491,17 +491,23 @@ function barrasCombos(combos) {
 function opac(v, max) { return (0.4 + 0.6 * (v / max)).toFixed(2); }
 
 // ─────────── helpers de gráficas ───────────
+function etiquetaCol(etq) {
+  const m = String(etq || "").match(/(\d{2})\/(\d{2})\/\d{4}\s*[–-]\s*(\d{2})\/(\d{2})/);
+  if (!m) return String(etq || "");
+  const mes = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  if (m[2] === m[4]) return `${Number(m[1])}–${Number(m[3])}<br>${mes[Number(m[2])] || ""}`;
+  return `${Number(m[1])}/${Number(m[2])}<br>${Number(m[3])}/${Number(m[4])}`;
+}
 function columnas(semanas, campo, color, unidad = "Semana") {
   const max = Math.max(1, ...semanas.map((s) => s[campo]));
   const maxVal = Math.max(...semanas.map((s) => s[campo]));
   const cols = semanas.map((s) => {
     const h = Math.max(2, Math.round(100 * s[campo] / max));
     const esMax = s[campo] === maxVal && s[campo] > 0;
-    const [d1, d2] = s.etiqueta.split(" ");
     return `<div class="colwrap${esMax ? " max" : ""}">
       <div class="colbar-track"><div class="colbar" style="height:${h}%;background:${color};opacity:${opac(s[campo], max)}">
         ${s[campo] > 0 ? `<span class="cval">${kmoney(s[campo])}</span>` : ""}</div></div>
-      <div class="collbl">${d1 || ""}<br>${d2 || ""}</div></div>`;
+      <div class="collbl">${etiquetaCol(s.etiqueta)}</div></div>`;
   }).join("");
   return `<div class="colchart">${cols}</div>
     <div class="leyenda"><span><i style="background:var(--dorado)"></i>${unidad} de mayor venta</span></div>`;
@@ -516,7 +522,7 @@ function tablaCosto(semanas) {
       <span style="width:64px;text-align:right">Compras %</span></div>
     ${semanas.map((s) => {
       const gv = s.gastoVar ?? s.gasto; // costo de insumos, sin operativo
-      const base = s.ventaNeta > 0 ? s.ventaNeta : (s.venta > 0 ? s.venta / 1.16 : 0);
+      const base = s.ventaNeta || 0;
       const pct = base > 0 ? (gv / base) * 100 : 0;
       const col = pct === 0 ? "var(--gris)" : pct <= 35 ? "var(--verde)" : pct <= 45 ? "var(--amarillo)" : "var(--rojo)";
       return `<div class="barra-row">

@@ -1,7 +1,7 @@
 // Pantalla de Inicio: resumen de la semana (venta, gasto, costo %), comparación
 // con semanas pasadas, proyección de cierre de semana y avance de la meta.
 import * as store from "../store.js";
-import { money, num, ventaNetaCorte } from "../store.js";
+import { money, num } from "../store.js";
 import * as dashCompras from "./dash-compras.js";
 import * as info from "../info.js";
 import * as plan from "../plan.js";
@@ -190,7 +190,7 @@ function tile(icon, label, big, sub, color, tip) {
   </div>`;
 }
 function grid2(tiles) {
-  const cols = tiles.length > 1 ? "1fr 1fr" : "1fr";
+  const cols = tiles.length > 1 ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)";
   return `<div style="display:grid;grid-template-columns:${cols};gap:10px">${tiles.join("")}</div>`;
 }
 
@@ -314,7 +314,7 @@ function agregarRango(desde, hasta) {
   // ingreso = venta sin IVA (la base de la utilidad y de los %).
   // ingresoConIva = la venta del corte, para que cuadre con caja.
   const ingresoConIva = cortes.reduce((a, c) => a + num(c.ventas_total), 0);
-  const ingreso = cortes.reduce((a, c) => a + ventaNetaCorte(c), 0);
+  const ingreso = cortes.reduce((a, c) => a + store.ventaNetaCorte(c), 0);
   const ts = store.ticketsEnRango(desde, hasta);
   const gasto = ts.reduce((a, t) => a + store.gastoTicket(t), 0);
   const gastoVar = ts.reduce((a, t) => a + store.gastoVariable(t), 0);
@@ -550,7 +550,7 @@ function platillosDeLaSemana(desde, hasta) {
 function avisosParaActuar() {
   const semanas = store.ventasSemanas(14);
   const wk = semanas[0], prevWk = semanas[1] || null;
-  const baseNeta = wk.ventaNeta > 0 ? wk.ventaNeta : (wk.venta > 0 ? wk.venta / 1.16 : 0);
+  const baseNeta = wk.ventaNeta || 0;
   const cWk = baseNeta > 0 ? (wk.gastoVar ?? wk.gasto) / baseNeta * 100 : 0;
   const metaWk = store.metaDeSemana(wk.desde);
   const gfSem = store.gastoFijoMensual() / 30 * 7;
@@ -757,7 +757,7 @@ function renderOwner(el) {
 
       <section class="card" style="text-align:center;padding:18px 16px" aria-labelledby="util-tit">
         <div id="util-tit" class="sub" style="text-transform:uppercase;letter-spacing:.09em;font-size:10.5px">Utilidad estimada${info.icono("utilidad")}</div>
-        <div style="font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:${colU}">${sinDatos ? "—" : money(utilidad)}</div>
+        <div class="cifra-semana" style="color:${colU}">${sinDatos ? "—" : money(utilidad)}</div>
         <div style="font-weight:700;color:${colU}">${verdicto}${esActual && !sinDatos ? " (en curso)" : ""}</div>
         <div class="row-stats" style="margin-top:14px;text-align:left">
           <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px);color:var(--verde-claro)">${kmoney(per.ingresoConIva)}</div><div class="l">Venta con IVA${info.icono("ventaSemana")}</div></div>
@@ -772,7 +772,7 @@ function renderOwner(el) {
         <div class="decision-estado ${est.clase}" role="status" style="margin-top:12px;text-align:left">
           <div><b>${est.titulo}</b> · ${est.pct}<div class="sub">${est.hacer}</div></div>
         </div>
-        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">Utilidad estimada = venta sin IVA − gasto de tickets − fijos del periodo. Compras de costo de venta % = gasto variable ÷ venta sin IVA. La venta con IVA es la del corte.</p>
+        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">Utilidad estimada = venta sin IVA − gasto de tickets − fijos del periodo. Venta sin IVA = venta con IVA ÷ ${String(1 + store.tasaIva()).replace(/(\.\d*?)0+$/, "$1")}. Compras de costo de venta % = gasto variable ÷ venta sin IVA. La venta con IVA es la del corte.</p>
         ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:6px;text-align:left">${per.sinDesglose} ticket(s) por ${money(per.montoSinDesglose)} no tienen líneas, así que cuentan enteros como variable y el % de compras sale más alto de lo real.</p>` : ""}
         ${gfSem === 0 ? `<p class="sub" style="margin-top:8px;text-align:left">Registra tus gastos fijos (Más → Gastos → Fijos) para la utilidad real.</p>` : ""}
       </section>
@@ -783,9 +783,9 @@ function renderOwner(el) {
           const c = s.ingreso > 0 ? s.gastoVar / s.ingreso * 100 : 0;
           const barra = s.ingresoConIva || 0;
           return `<div class="barra-row"${s.vista ? ' style="font-weight:700" aria-current="true"' : ""}>
-            <span class="etq" style="width:92px;font-size:12px">${esc(s.etq)}</span>
+            <span class="etq" style="font-size:12px">${esc(s.etq)}</span>
             <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * barra / maxSerie)}%;background:var(--verde-claro);opacity:${opac(barra, maxSerie)}"></span></span>
-            <span class="val" style="width:108px">${kmoney(barra)} · <span style="color:${s.ingreso > 0 ? (c <= 35 ? "var(--verde)" : c <= 45 ? "var(--amarillo)" : "var(--rojo)") : "var(--gris)"}">${s.ingreso > 0 ? Math.round(c) + "%" : "—"}</span></span>
+            <span class="val">${kmoney(barra)} · <span style="color:${s.ingreso > 0 ? (c <= 35 ? "var(--verde)" : c <= 45 ? "var(--amarillo)" : "var(--rojo)") : "var(--gris)"}">${s.ingreso > 0 ? Math.round(c) + "%" : "—"}</span></span>
           </div>`;
         }).join("")}
         <div class="leyenda"><span><i style="background:var(--verde-claro)"></i>Venta con IVA</span><span>% = compras de costo de venta sobre venta sin IVA</span></div>

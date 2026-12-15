@@ -460,7 +460,8 @@ function parseVentasDia(rows, mapa, hdr) {
 // IVA y venta neta del detalle. Impuestos de Parrot a veces vienen en negativo.
 function sumarFiscal(o, r, mapa) {
   if (mapa.descuentos != null) o.descuentos = (o.descuentos || 0) + N(cel(r, mapa, "descuentos"));
-  if (mapa.impuestos != null) o.impuestos = (o.impuestos || 0) + Math.abs(N(cel(r, mapa, "impuestos")));
+  const imp = mapa.impuestos != null ? Math.abs(N(cel(r, mapa, "impuestos"))) : null;
+  if (imp != null) o.impuestos = (o.impuestos || 0) + imp;
   if (mapa.ventaNeta != null) o.venta_neta = (o.venta_neta || 0) + N(cel(r, mapa, "ventaNeta"));
 }
 
