@@ -1,6 +1,6 @@
 // Editor de un ticket (proveedor, fecha y líneas). Se reutiliza al
 // capturar un ticket nuevo y al corregir uno existente.
-import { AREAS, COLOR_AREA, TIPOS, unidadesConocidas, num, money, proveedoresConocidos, sugerirProveedor, proveedoresDir, emparejarProveedorDir, mejorMatchProveedor, normProv } from "../store.js";
+import { AREAS, COLOR_AREA, TIPOS, unidadesConocidas, num, money, comprasHabituales, proveedoresConocidos, sugerirProveedor, proveedoresDir, emparejarProveedorDir, mejorMatchProveedor, normProv } from "../store.js";
 
 function opciones(lista, sel) {
   return lista.map((o) => `<option value="${o}"${o === sel ? " selected" : ""}>${o}</option>`).join("");
@@ -63,7 +63,8 @@ export function crearEditor(contenedor, ticket = {}) {
       <label class="campo"><span>Proveedor</span>
         <input data-prov list="provDL" autocomplete="off" value="${escapar(ticket.proveedor || "")}" placeholder="Ej. Central de Abastos" />
         <datalist id="provDL">${nombresProveedor().map((n) => `<option value="${escapar(n)}"></option>`).join("")}</datalist>
-        <div data-prov-sug></div></label>
+        <div data-prov-sug></div>
+        <div data-hab></div></label>
       <label class="campo"><span>Fecha</span>
         <input data-fecha type="date" value="${ticket.fecha || ""}" /></label>
     </div>
@@ -83,7 +84,9 @@ export function crearEditor(contenedor, ticket = {}) {
   const provSug = contenedor.querySelector("[data-prov-sug]");
   function pill(nombre, prefijo) {
     provSug.innerHTML = `<button type="button" class="pill" data-usar style="margin-top:6px;cursor:pointer;border:none">${prefijo} <b style="margin:0 4px">${escapar(nombre)}</b>? Usar</button>`;
-    provSug.querySelector("[data-usar]").addEventListener("click", () => { provInput.value = nombre; provSug.innerHTML = ""; });
+    provSug.querySelector("[data-usar]").addEventListener("click", () => {
+      provInput.value = nombre; provSug.innerHTML = ""; pintarHabituales();
+    });
   }
   function revisarProv() {
     const val = provInput.value.trim();
@@ -93,9 +96,46 @@ export function crearEditor(contenedor, ticket = {}) {
     if (!m || normProv(m.nombre) === normProv(val)) { provSug.innerHTML = ""; return; }
     pill(m.nombre, m.exacto ? "Se clasificará como" : "¿Quisiste decir");
   }
-  provInput.addEventListener("input", revisarProv);   // en vivo, mientras escribes
-  provInput.addEventListener("change", revisarProv);
+  const hab = contenedor.querySelector("[data-hab]");
+  function pintarHabituales() {
+    const lista = comprasHabituales(provInput.value);
+    if (!lista.length) { hab.innerHTML = ""; return; }
+    hab.innerHTML = `
+      <div class="sub" style="margin:8px 0 4px">Ya le has comprado esto. Toca uno para llenar la línea.</div>
+      ${lista.map((s, i) => `
+        <button type="button" data-hab-i="${i}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;margin:0 0 6px;padding:8px 12px;text-align:left;font-size:16px;border-radius:10px;border:1px solid var(--linea);background:var(--content2);color:inherit">
+          <span style="font-weight:650">${escapar(s.nombre)}</span>
+          <span class="sub" style="flex:none">${escapar([s.unidad, s.precio ? money(s.precio) : ""].filter(Boolean).join(" · "))}</span>
+        </button>`).join("")}`;
+    hab.querySelectorAll("[data-hab-i]").forEach((b) => b.addEventListener("click", () => llenarLinea(lista[Number(b.dataset.habI)])));
+  }
+  function llenarLinea(s) {
+    if (!s) return;
+    let row = [...cont.querySelectorAll("[data-linea]")].find((r) => !r.querySelector('[data-f="descripcion"]').value.trim());
+    if (!row) {
+      cont.insertAdjacentHTML("beforeend", lineaHTML({}));
+      row = cont.querySelector("[data-linea]:last-child");
+    }
+    row.querySelector('[data-f="descripcion"]').value = s.nombre;
+    row.querySelector('[data-f="unidad"]').value = s.unidad || "";
+    const precio = row.querySelector('[data-f="precio_unitario"]');
+    precio.value = s.precio ? String(Math.round(s.precio * 100) / 100) : "";
+    const area = row.querySelector("[data-area]");
+    if (s.area && [...area.options].some((o) => o.value === s.area)) {
+      area.value = s.area;
+      area.style.background = COLOR_AREA[s.area] || COLOR_AREA.otro;
+    }
+    const tipo = row.querySelector('[data-f="tipo"]');
+    if (s.tipo && [...tipo.options].some((o) => o.value === s.tipo)) tipo.value = s.tipo;
+    const cant = num(row.querySelector('[data-f="cantidad"]').value);
+    if (cant && s.precio) row.querySelector("[data-monto]").value = String(Math.round(cant * s.precio * 100) / 100);
+    recalc();
+    row.scrollIntoView({ block: "nearest" });
+  }
+  provInput.addEventListener("input", () => { revisarProv(); pintarHabituales(); });
+  provInput.addEventListener("change", () => { revisarProv(); pintarHabituales(); });
   provInput.addEventListener("blur", revisarProv);
+  pintarHabituales();
 
   function recalc() {
     let t = 0;

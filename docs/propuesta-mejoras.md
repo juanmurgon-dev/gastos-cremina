@@ -2,7 +2,7 @@
 
 Platify ya registra la compra, la venta, la meta de la semana, los fijos y el conteo. Lo que sigue no es una pantalla nueva por deporte: es cerrar los huecos que hoy dejan el margen a ciegas. El orden es el que más dinero o más tiempo ahorra primero. El esfuerzo es chico (S, unos días de trabajo en la app), mediano (M) o grande (L).
 
-Cremina está en el plan Pro, con inventario prendido. Recetas (309 ya guardadas), margen por platillo y la tarjeta «Para actuar» existen en la app y están apagadas para este plan.
+Cremina está en el plan Pro, con inventario prendido. Recetas (309 ya guardadas) y margen por platillo siguen apagados. En v3.407 entran los puntos 1, 2, 4, 5 y 10: la tarjeta «Para actuar» (solo Cremina, por extras), foto opcional al escribir a mano, sugerencias del proveedor, aviso de alza y confirmación si el ticket ya existe.
 
 ## 1. Prender «Para actuar» en Inicio — S
 

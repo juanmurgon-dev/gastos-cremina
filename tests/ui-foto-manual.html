@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8" /><title>prueba foto manual</title></head>
+<body>
+  <div id="app"></div>
+  <pre id="out">cargando</pre>
+  <script type="module">
+    import { render } from "../js/views/capturar.js";
+    const el = document.getElementById("app");
+    render(el, { user: { id: "prueba" } });
+    document.getElementById("btn-texto").click();
+    const paso = document.getElementById("paso-texto");
+    const lbl = document.getElementById("txt-foto-lbl");
+    const file = document.getElementById("txt-file");
+    const visible = paso && !paso.hidden;
+    const ok = visible && lbl && /opcional/i.test(lbl.textContent) && file && file.type === "file";
+    document.getElementById("out").textContent = ok ? "PASÓ" : "FALLO";
+    document.title = ok ? "PASÓ" : "FALLO";
+  </script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import * as store from "../store.js";
 import { crearEditor } from "./ticket-editor.js";
 import { leerConTesseract, parsearTicketLocal } from "../ocr.js";
 import { blobJpegDesdeDataUrl, rutaNuevaFoto } from "../foto-ruta.js";
+import { confirmar, htmlAvisos, tituloAvisos } from "../confirmar.js";
 import { ic } from "../iconos.js";
 
 export function render(el, ctx) {
@@ -33,9 +34,15 @@ export function render(el, ctx) {
 Tomate 3kg 90
 Cebolla 2kg 40
 Cilantro 15"></textarea>
+        <label class="btn sec" style="margin-top:12px;min-height:48px;font-size:16px">
+          <span id="txt-foto-lbl">${ic("camara",18)} Tomar foto del recibo (opcional)</span>
+          <input id="txt-file" type="file" accept="image/*" hidden />
+        </label>
+        <img id="txt-prev" alt="Foto del recibo" hidden style="width:100%;max-height:180px;object-fit:contain;border-radius:12px;margin-top:10px;background:var(--content2)" />
+        <button type="button" class="btn sec chico" id="txt-quitar-foto" hidden style="margin-top:8px">Quitar foto</button>
         <div class="fila" style="margin-top:12px">
           <button class="btn sec" id="txt-cancelar">Cancelar</button>
-          <button class="btn" id="txt-analizar">Analizar</button>
+          <button class="btn" id="txt-analizar">Continuar</button>
         </div>
       </div>
     </div>
@@ -58,7 +65,11 @@ Cilantro 15"></textarea>
     </div>
 
     <div id="paso-revisar" hidden>
-      <img id="rev-foto" alt="Foto del ticket" hidden style="width:100%;max-height:220px;object-fit:contain;border-radius:12px;margin-bottom:12px;background:var(--content2)" />
+      <img id="rev-foto" alt="Foto del ticket" hidden style="width:100%;max-height:220px;object-fit:contain;border-radius:12px;margin-bottom:8px;background:var(--content2)" />
+      <label class="btn sec" id="rev-adjuntar" style="margin-bottom:12px;min-height:48px;font-size:16px">
+        <span id="rev-foto-lbl">${ic("camara",18)} Adjuntar foto (opcional)</span>
+        <input id="rev-file" type="file" accept="image/*" hidden />
+      </label>
       <div id="msg"></div>
       <div id="editores"></div>
       <button class="btn" id="guardar" style="margin-top:10px">Guardar</button>
@@ -71,33 +82,81 @@ Cilantro 15"></textarea>
       el.querySelector(`#paso-${p}`).hidden = (p !== id));
   };
 
+  async function usarFoto(file, irAFoto) {
+    const r = await comprimir(file);
+    fotoBlob = r.blob; fotoDataUrl = r.dataUrl;
+    const prev = el.querySelector("#preview");
+    if (prev) prev.src = r.dataUrl;
+    const mini = el.querySelector("#txt-prev");
+    if (mini) { mini.src = r.dataUrl; mini.hidden = false; }
+    const quitar = el.querySelector("#txt-quitar-foto");
+    if (quitar) quitar.hidden = false;
+    const lbl = el.querySelector("#txt-foto-lbl");
+    if (lbl) lbl.innerHTML = `${ic("camara",18)} Cambiar foto`;
+    pintarFotoRevision();
+    if (irAFoto) paso("foto");
+  }
+  function quitarFotoManual() {
+    fotoBlob = null; fotoDataUrl = null;
+    const mini = el.querySelector("#txt-prev");
+    if (mini) { mini.removeAttribute("src"); mini.hidden = true; }
+    const quitar = el.querySelector("#txt-quitar-foto");
+    if (quitar) quitar.hidden = true;
+    const lbl = el.querySelector("#txt-foto-lbl");
+    if (lbl) lbl.innerHTML = `${ic("camara",18)} Tomar foto del recibo (opcional)`;
+    pintarFotoRevision();
+  }
+  function pintarFotoRevision() {
+    const foto = el.querySelector("#rev-foto");
+    const lbl = el.querySelector("#rev-foto-lbl");
+    if (foto) {
+      if (fotoDataUrl) { foto.src = fotoDataUrl; foto.hidden = false; }
+      else { foto.removeAttribute("src"); foto.hidden = true; }
+    }
+    if (lbl) lbl.innerHTML = fotoDataUrl
+      ? `${ic("camara",18)} Cambiar foto`
+      : `${ic("camara",18)} Adjuntar foto (opcional)`;
+  }
+
   // ── Elegir foto ──
   el.querySelector("#file").addEventListener("change", async (e) => {
     const f = e.target.files[0];
+    e.target.value = "";
     if (!f) return;
-    try {
-      const r = await comprimir(f);
-      fotoBlob = r.blob; fotoDataUrl = r.dataUrl;
-      el.querySelector("#preview").src = r.dataUrl;
-      paso("foto");
-    } catch (err) {
-      alert("No pude leer la imagen. Intenta de nuevo.");
-    }
+    try { await usarFoto(f, true); }
+    catch (err) { alert("No pude leer la imagen. Intenta de nuevo."); }
   });
   el.querySelector("#otra").addEventListener("click", () => el.querySelector("#file").click());
+  el.querySelector("#txt-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try { await usarFoto(f, false); }
+    catch (err) { alert("No pude leer la imagen. Intenta de nuevo."); }
+  });
+  el.querySelector("#txt-quitar-foto").addEventListener("click", quitarFotoManual);
+  el.querySelector("#rev-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try { await usarFoto(f, false); }
+    catch (err) { alert("No pude leer la imagen. Intenta de nuevo."); }
+  });
 
   // ── Modo texto ──
   el.querySelector("#btn-texto").addEventListener("click", () => paso("texto"));
   el.querySelector("#txt-cancelar").addEventListener("click", () => paso("inicio"));
   el.querySelector("#txt-analizar").addEventListener("click", () => {
     const texto = el.querySelector("#txt").value.trim();
-    if (!texto) return;
-    fotoBlob = null; fotoDataUrl = null;
+    if (!texto && !fotoBlob) return;
     // Modo laxo: lo escribió una persona, no una cámara. Acepta "jitomate 65"
     // sin exigir centavos, y de todos modos se le enseña para que lo revise.
-    const local = parsearTicketLocal(texto, { laxo: true });
+    // La foto, si la adjuntó, se queda: no es obligatoria.
+    const local = texto
+      ? parsearTicketLocal(texto, { laxo: true })
+      : { proveedor: "", fecha: "", lineas: [{}], aviso: "" };
     local.aviso = "";
-    mostrarRevision([local.lineas.length ? local : { ...local, lineas: [{}] }], "manual");
+    mostrarRevision([local.lineas && local.lineas.length ? local : { ...local, lineas: [{}] }], "manual");
   });
 
   // ── Analizar foto: lectura en el celular y, si no se puede, a mano ──
@@ -144,13 +203,9 @@ Cilantro 15"></textarea>
   function mostrarRevision(tickets, fuente) {
     const cont = el.querySelector("#editores");
     const msg = el.querySelector("#msg");
-    const foto = el.querySelector("#rev-foto");
     cont.innerHTML = "";
     editores = [];
-    if (foto) {
-      if (fotoDataUrl) { foto.src = fotoDataUrl; foto.hidden = false; }
-      else { foto.removeAttribute("src"); foto.hidden = true; }
-    }
+    pintarFotoRevision();
 
     if (fuente === "manual") {
       msg.innerHTML = `<div class="ok-box">Escrito a mano. Revisa proveedor, fecha y montos, y guarda.</div>`;
@@ -181,6 +236,17 @@ Cilantro 15"></textarea>
     const btn = el.querySelector("#guardar");
     btn.disabled = true; btn.textContent = "Guardando…";
     try {
+      const borradores = editores.map((ed) => ed.getValue()).filter((t) => t.lineas.length);
+      if (!borradores.length) {
+        alert("Agrega al menos un artículo con nombre o monto.");
+        btn.disabled = false; btn.textContent = "Guardar";
+        return;
+      }
+      const avisos = store.avisosAlGuardar(borradores);
+      if (avisos.alzas.length || avisos.duplicados.length) {
+        const sigue = await confirmar(tituloAvisos(avisos), htmlAvisos(avisos));
+        if (!sigue) { btn.disabled = false; btn.textContent = "Guardar"; return; }
+      }
       let fotoUrl = "";
       // La vista previa puede existir aunque el canvas no haya entregado
       // el archivo (pasa en algunos iPhone). Sin este respaldo se guardaba
@@ -278,8 +344,16 @@ Cilantro 15"></textarea>
     fotoBlob = null; fotoDataUrl = null; editores = [];
     el.querySelector("#file").value = "";
     el.querySelector("#txt").value = "";
+    const mini = el.querySelector("#txt-prev");
+    if (mini) { mini.removeAttribute("src"); mini.hidden = true; }
+    const quitar = el.querySelector("#txt-quitar-foto");
+    if (quitar) quitar.hidden = true;
+    const lbl = el.querySelector("#txt-foto-lbl");
+    if (lbl) lbl.innerHTML = `${ic("camara",18)} Tomar foto del recibo (opcional)`;
     const foto = el.querySelector("#rev-foto");
     if (foto) { foto.removeAttribute("src"); foto.hidden = true; }
+    const revLbl = el.querySelector("#rev-foto-lbl");
+    if (revLbl) revLbl.innerHTML = `${ic("camara",18)} Adjuntar foto (opcional)`;
     const g = el.querySelector("#guardar"); g.disabled = false; g.textContent = "Guardar";
     paso("inicio");
   }

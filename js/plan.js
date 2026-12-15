@@ -58,10 +58,10 @@ const PRO = [
 
 const PLANES = { lite: LITE, pro: PRO, trial: PRO, starter: LITE };
 
-// Fuera del lanzamiento, no del repo: v.margen, v.recetas, inventario y sus
+// Fuera del plan de fábrica, no del repo: v.margen, v.recetas, inventario y sus
 // tres pantallas, g.precio, equipo y las suyas, c.actuar, c.vistazo.
-// Cada una exige captura previa (recetas, catálogo) o contenido que todavía
-// no existe (capacitación). Se prenden por org con `extras`.
+// Cada una se prende por restaurante con `extras` (Cremina tiene c.actuar
+// y el inventario). No se meten al plan Pro: otro cliente Pro no las hereda.
 
 let plan = null, extras = [], ocultos = [];
 
