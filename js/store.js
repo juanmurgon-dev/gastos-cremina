@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────
 import * as plan from "./plan.js";
 import { supabase } from "./supabase-init.js";
+import { rutaDeFoto } from "./foto-ruta.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -187,6 +188,17 @@ async function cargarMiOrg() {
   // no debe dibujar ninguna pantalla — no sabe a quién se la está enseñando.
   state.rolCargado = true;
   notify();
+}
+
+// Org con la que se nombra la foto en Storage. Si la sesión ya la trae,
+// esa. Si no (la consulta de miembros falló al arrancar), se pregunta una
+// vez más: sin ella la foto iría a la raíz del bucket y la policy la rechaza.
+export async function orgIdParaFotos() {
+  if (state.orgId) return state.orgId;
+  const { data, error } = await supabase.from("miembros").select("org_id").limit(1);
+  const id = !error && data && data[0] && data[0].org_id;
+  if (id) state.orgId = id;
+  return state.orgId || "";
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1538,8 +1550,16 @@ export async function renombrarInsumo(viejo, nuevoNombre, nuevaUnidad, nuevoCodi
 }
 
 export async function borrarTicket(id) {
+  const t = state.tickets.find((x) => x.id === id);
+  const ruta = t ? rutaDeFoto(t.fotoUrl) : "";
   const { error } = await supabase.from("tickets").delete().eq("id", id);
   if (error) throw error;
+  // La fila ya no está. La foto se quita después: si la policy no deja
+  // (archivo viejo en la raíz, antes de la migración), el ticket igual
+  // queda borrado y el archivo se puede quitar cuando la policy lo permita.
+  if (ruta) {
+    try { await supabase.storage.from("tickets").remove([ruta]); } catch (_) { /* el ticket ya se fue */ }
+  }
   await cargarTickets();
 }
 

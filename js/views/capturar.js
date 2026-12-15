@@ -3,6 +3,7 @@ import { supabase } from "../supabase-init.js";
 import * as store from "../store.js";
 import { crearEditor } from "./ticket-editor.js";
 import { leerConTesseract, parsearTicketLocal } from "../ocr.js";
+import { blobJpegDesdeDataUrl, rutaNuevaFoto } from "../foto-ruta.js";
 import { ic } from "../iconos.js";
 
 export function render(el, ctx) {
@@ -181,20 +182,31 @@ Cilantro 15"></textarea>
     btn.disabled = true; btn.textContent = "Guardando…";
     try {
       let fotoUrl = "";
+      // La vista previa puede existir aunque el canvas no haya entregado
+      // el archivo (pasa en algunos iPhone). Sin este respaldo se guardaba
+      // el ticket y la foto se perdía en silencio.
+      if (!fotoBlob && fotoDataUrl) fotoBlob = blobJpegDesdeDataUrl(fotoDataUrl);
+      if (fotoDataUrl && !fotoBlob) {
+        throw new Error("La foto no se pudo preparar. Tómala de nuevo; el ticket no se guardó.");
+      }
       if (fotoBlob) {
         const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
-        // Carpeta por restaurante. Storage no tiene org_id, así que el
-        // aislamiento entre clientes se hace con la RUTA: la policy compara
-        // esta primera carpeta contra la org de quien sube. Sin el prefijo,
-        // un jefe de otro restaurante podría abrir fotos ajenas — y una foto
-        // de ticket trae los precios de sus proveedores.
-        const carpeta = store.state.orgId ? store.state.orgId + "/" : "";
-        const nombre = `${carpeta}${new Date().toISOString().slice(0, 10)}-${id}.jpg`;
+        // Carpeta del restaurante, siempre. Storage no tiene org_id: la
+        // policy compara la primera carpeta contra quien sube. Un archivo
+        // en la raíz se rechaza, y además un jefe no puede borrarlo.
+        const org = await store.orgIdParaFotos();
+        const nombre = rutaNuevaFoto(org, new Date().toISOString().slice(0, 10), id);
         const { error: eUp } = await supabase.storage.from("tickets")
           .upload(nombre, fotoBlob, { contentType: "image/jpeg" });
-        if (eUp) throw eUp;
-        // Se guarda la ruta, no la URL pública. La pantalla pide un
-        // enlace de unos minutos cuando alguien quiere ver la foto.
+        if (eUp) {
+          const msg = String(eUp.message || eUp);
+          if (/row-level security|policy/i.test(msg)) {
+            throw new Error("No se pudo subir la foto. El ticket no se guardó; vuelve a entrar e inténtalo de nuevo.");
+          }
+          throw eUp;
+        }
+        // Se guarda la ruta, no una URL. La pantalla pide un enlace de
+        // unos minutos cuando alguien quiere ver la foto.
         fotoUrl = nombre;
       }
       const guardados = [];
@@ -215,7 +227,7 @@ Cilantro 15"></textarea>
       let extra = "";
       if (provs.length) extra += ` Proveedor: <b>${provs.map(esc).join(", ")}</b>.`;
       if (unif.length) extra += `<br><span style="color:var(--verde)">Unifiqué "${esc(unif[0].typed)}" → "${esc(unif[0].final)}".</span>`;
-      el.querySelector("#msg").innerHTML = `<div class="ok-box">Guardado.${extra}</div>`;
+      el.querySelector("#msg").innerHTML = `<div class="ok-box">Guardado${fotoUrl ? " con foto" : ""}.${extra}</div>`;
       // ¿El gasto coincide con pendientes de alguna requisición? → sugerir marcarlos comprados.
       const candidatos = store.cruzarGastoRequis(lineasGasto);
       if (candidatos.length) confirmarComprados(candidatos, fechaGasto);
@@ -288,7 +300,11 @@ function comprimir(file, max = 1600, calidad = 0.82) {
       c.getContext("2d").drawImage(img, 0, 0, w, h);
       const dataUrl = c.toDataURL("image/jpeg", calidad);
       const base64 = dataUrl.split(",")[1];
-      c.toBlob((blob) => resolve({ blob, base64, dataUrl }), "image/jpeg", calidad);
+      c.toBlob((blob) => {
+        const listo = blob || blobJpegDesdeDataUrl(dataUrl);
+        if (!listo) { reject(new Error("vacio")); return; }
+        resolve({ blob: listo, base64, dataUrl });
+      }, "image/jpeg", calidad);
     };
     img.onerror = reject;
     img.src = url;
