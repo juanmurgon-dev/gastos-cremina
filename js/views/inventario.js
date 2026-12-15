@@ -120,7 +120,7 @@ async function screenConteo(cont) {
       <div class="card">
         <h2 style="margin-top:0">Nuevo conteo</h2>
         <p class="sub">No hay un conteo en curso. Crea uno para empezar a capturar existencias.</p>
-        <label class="campo"><span>Fecha del conteo</span><input class="inv-in" id="fch" type="date" value="${hoyISO()}" /></label>
+        <label class="campo"><span>Fecha del conteo</span><input class="inv-in" id="fch" type="date" lang="es-MX" value="${hoyISO()}" /></label>
         <button class="btn" id="crear" style="margin-top:8px">Crear conteo de ${store.articulosActivos().length} artículos</button>
       </div>
       ${histConteos()}`;

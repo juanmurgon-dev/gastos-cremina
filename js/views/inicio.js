@@ -751,7 +751,7 @@ function renderOwner(el) {
           <button type="button" class="btn sec chico" id="sem-sig" aria-label="Semana siguiente"${esActual ? " disabled" : ""}>${ic("der", 16)}</button>
         </div>
         <label class="campo" style="margin:10px 0 0"><span>Ir a una fecha</span>
-          <input id="ir-fecha" type="date" value="${r.desde}" max="${hoy}" />
+          <input id="ir-fecha" type="date" lang="es-MX" value="${r.desde}" max="${hoy}" />
         </label>
       </div>
 

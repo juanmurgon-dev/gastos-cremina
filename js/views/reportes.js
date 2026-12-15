@@ -87,9 +87,9 @@ function renderVariables(el) {
       c.innerHTML = `
         <div class="fila">
           <label class="campo" style="margin:0"><span>Desde</span>
-            <input id="d" type="date" value="${st.desde}" /></label>
+            <input id="d" type="date" lang="es-MX" value="${st.desde}" /></label>
           <label class="campo" style="margin:0"><span>Hasta</span>
-            <input id="h" type="date" value="${st.hasta}" /></label>
+            <input id="h" type="date" lang="es-MX" value="${st.hasta}" /></label>
         </div>`;
       c.querySelector("#d").addEventListener("change", (e) => { st.desde = e.target.value; pintar(); });
       c.querySelector("#h").addEventListener("change", (e) => { st.hasta = e.target.value; pintar(); });

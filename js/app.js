@@ -10,6 +10,7 @@ import * as proveedores from "./proveedores.js";
 import * as onboarding from "./onboarding.js";
 import { ic } from "./iconos.js";
 import * as tema from "./tema.js";
+import { montarFechas } from "./fecha-local.js";
 
 import * as nav from "./nav.js";
 import * as inicio from "./views/inicio.js";
@@ -20,7 +21,7 @@ import * as mas from "./views/mas.js";
 // ⬇⬇ Al publicar una versión nueva: sube ESTE número, version.txt y el CACHE en sw.js.
 // Los tres tienen que decir la misma versión. Si version.txt y APP_VERSION
 // no coinciden, la app se recarga una vez en cada visita.
-export const APP_VERSION = "v3.410";
+export const APP_VERSION = "v3.411";
 export const APP_FECHA = "15 dic 2026";
 
 // El icono ya no es un emoji: lo dibuja `iconos.js`. Un emoji lo pinta el
@@ -498,3 +499,5 @@ function bannerActualizar() {
     else location.reload();
   });
 }
+
+montarFechas();

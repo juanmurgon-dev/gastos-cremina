@@ -278,6 +278,49 @@ input, select, textarea {
   background: var(--default-100); color: var(--foreground);
   transition: background .15s ease, border-color .15s ease;
 }
+/* iOS Safari le da a la fecha un ancho mínimo nativo y se sale de la tarjeta.
+   appearance:none lo vuelve un campo normal que sí respeta el 100%. */
+input[type="date"],
+input[type="time"],
+input[type="month"],
+input[type="datetime-local"],
+input[type="week"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: left;
+  line-height: 22px;
+  min-height: 44px;
+  padding: 11px 12px;
+  color: transparent;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="month"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value,
+input[type="week"]::-webkit-date-and-time-value,
+input[type="date"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit,
+input[type="month"]::-webkit-datetime-edit,
+input[type="datetime-local"]::-webkit-datetime-edit,
+input[type="week"]::-webkit-datetime-edit {
+  text-align: left;
+  line-height: 22px;
+  min-height: 22px;
+  padding: 0;
+  color: transparent;
+}
+.fecha-caja { position: relative; display: block; max-width: 100%; min-width: 0; }
+.fecha-es {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  padding: 0 12px; pointer-events: none; font-size: 16px; line-height: 22px;
+  color: var(--foreground); overflow: hidden;
+}
+.fecha-es.vacio { color: var(--default-400); }
 input::placeholder, textarea::placeholder { color: var(--default-400); }
 input:hover, select:hover, textarea:hover { background: var(--default-200); }
 input:focus, select:focus, textarea:focus { outline: none; background: var(--default-100); border-color: var(--foreground); }

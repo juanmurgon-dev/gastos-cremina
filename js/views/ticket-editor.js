@@ -73,7 +73,7 @@ export function crearEditor(contenedor, ticket = {}) {
         <div data-prov-sug></div>
         <div data-hab></div></label>
       <label class="campo"><span>Fecha</span>
-        <input data-fecha type="date" value="${ticket.fecha || ""}" /></label>
+        <input data-fecha type="date" lang="es-MX" value="${ticket.fecha || ""}" /></label>
     </div>
     <datalist id="unidadDL">${unidadesConocidas().map((u) => `<option value="${escapar(u)}"></option>`).join("")}</datalist>
     <div class="titulo-seccion" style="margin-top:6px">Líneas</div>
