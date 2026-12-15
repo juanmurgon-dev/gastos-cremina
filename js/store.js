@@ -6,6 +6,7 @@ import * as plan from "./plan.js";
 import { supabase } from "./supabase-init.js";
 import { rutaDeFoto } from "./foto-ruta.js";
 import { alzasProveedor, buscarDuplicado, claveNombre, sugerenciasDeCompras } from "./captura-ayuda.js";
+import { ventaNetaDe } from "./venta-neta.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -1668,9 +1669,24 @@ function limpiarLinea(l) {
     precio_unitario: num(l.precio_unitario ?? l.precioUnitario),
     monto: num(l.monto),
     tipo: TIPOS.includes(l.tipo) ? l.tipo : "operativo",
+    // La cuenta nueva no se inventa al regrabar una línea vieja.
+    cuenta: (l.cuenta || "").toString().trim(),
     notas: l.notas || ""
   };
 }
+
+// Primer día con corte de Cremina. Una fecha anterior casi seguro es un año mal leído.
+export const FECHA_APERTURA = "2026-05-12";
+
+export function avisoFechaTicket(iso) {
+  const f = String(iso || "").slice(0, 10);
+  if (!f) return "Este ticket no tiene fecha.";
+  if (f > hoyISO()) return `La fecha ${f} todavía no llega.`;
+  if (f < FECHA_APERTURA) return `La fecha ${f} es anterior a mayo de 2026. Revisa el año: un ticket viejo mueve el gasto de semana.`;
+  return "";
+}
+
+export function ventaNetaCorte(c) { return ventaNetaDe(c); }
 
 // ── Helpers de dinero / número / fecha ──────────────────────
 export function num(v) {
@@ -1888,10 +1904,11 @@ export function ventasSemanas(n) {
     dom.setDate(lunes.getDate() + 6);
     const desde = toISO(lunes), hasta = toISO(dom);
     const venta = cortesEnRango(desde, hasta).reduce((a, c) => a + num(c.ventas_total), 0);
+    const ventaNeta = cortesEnRango(desde, hasta).reduce((a, c) => a + ventaNetaCorte(c), 0);
     const ts = ticketsEnRango(desde, hasta);
     const gasto = ts.reduce((a, t) => a + gastoTicket(t), 0);        // total (para utilidad)
     const gastoVar = ts.reduce((a, t) => a + gastoVariable(t), 0);   // solo costo de venta (meta/costo %)
-    out.push({ lunes, desde, hasta, etiqueta: etiquetaSemana(lunes), venta, gasto, gastoVar });
+    out.push({ lunes, desde, hasta, etiqueta: etiquetaSemana(lunes), venta, ventaNeta, gasto, gastoVar });
   }
   return out;
 }

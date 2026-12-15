@@ -244,6 +244,11 @@ Cilantro 15"></textarea>
         btn.disabled = false; btn.textContent = "Guardar";
         return;
       }
+      const rara = borradores.map((t) => store.avisoFechaTicket(t.fecha)).find(Boolean);
+      if (rara) {
+        const sigueFecha = await confirmar("Fecha rara", `<p style="margin:0">${rara} Si estás seguro, se guarda así.</p>`);
+        if (!sigueFecha) { btn.disabled = false; btn.textContent = "Guardar"; return; }
+      }
       const avisos = store.avisosAlGuardar(borradores);
       if (avisos.alzas.length || avisos.duplicados.length) {
         const sigue = await confirmar(tituloAvisos(avisos), htmlAvisos(avisos));

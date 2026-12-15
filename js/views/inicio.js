@@ -1,7 +1,7 @@
 // Pantalla de Inicio: resumen de la semana (venta, gasto, costo %), comparación
 // con semanas pasadas, proyección de cierre de semana y avance de la meta.
 import * as store from "../store.js";
-import { money, num } from "../store.js";
+import { money, num, ventaNetaCorte } from "../store.js";
 import * as dashCompras from "./dash-compras.js";
 import * as info from "../info.js";
 import * as plan from "../plan.js";
@@ -310,7 +310,11 @@ function rangoPeriodo(modo, off) {
 
 // Ingreso (cortes) + gasto (tickets) de un rango de fechas.
 function agregarRango(desde, hasta) {
-  const ingreso = store.cortesEnRango(desde, hasta).reduce((a, c) => a + num(c.ventas_total), 0);
+  const cortes = store.cortesEnRango(desde, hasta);
+  // ingreso = venta sin IVA (la base de la utilidad y de los %).
+  // ingresoConIva = la venta del corte, para que cuadre con caja.
+  const ingresoConIva = cortes.reduce((a, c) => a + num(c.ventas_total), 0);
+  const ingreso = cortes.reduce((a, c) => a + ventaNetaCorte(c), 0);
   const ts = store.ticketsEnRango(desde, hasta);
   const gasto = ts.reduce((a, t) => a + store.gastoTicket(t), 0);
   const gastoVar = ts.reduce((a, t) => a + store.gastoVariable(t), 0);
@@ -320,7 +324,7 @@ function agregarRango(desde, hasta) {
   // en vez de dejar que el número mienta en silencio.
   const sinDesglose = ts.filter((t) => !(t.lineas || []).length);
   const montoSinDesglose = sinDesglose.reduce((a, t) => a + num(t.total), 0);
-  return { ingreso, gasto, gastoVar, sinDesglose: sinDesglose.length, montoSinDesglose };
+  return { ingreso, ingresoConIva, gasto, gastoVar, sinDesglose: sinDesglose.length, montoSinDesglose };
 }
 
 // Comensales + ticket promedio de un rango. La venta sale del reporte (encabezado);
@@ -416,14 +420,14 @@ function estadoCosto(pct, meta, hayVenta, esActual = true) {
   const metaR = Math.round(meta);
   if (pct <= meta) return {
     clase: "estado-bien", titulo: "Dentro de la meta", pct: redondo + "%",
-    detalle: `Va en ${redondo}%. La meta es ${metaR}%. La venta es con IVA.`,
+    detalle: `Va en ${redondo}%. La meta es ${metaR}%. El % usa venta sin IVA.`,
     hacer: esActual
       ? "Sigue capturando los tickets de hoy para que este número no se atrase."
       : "Esa semana cerró dentro de la meta.",
   };
   return {
     clase: "estado-mal", titulo: "Arriba de la meta", pct: redondo + "%",
-    detalle: `Va en ${redondo}%. La meta es ${metaR}%. La venta es con IVA.`,
+    detalle: `Va en ${redondo}%. La meta es ${metaR}%. El % usa venta sin IVA.`,
     hacer: esActual
       ? "El gasto se está comiendo la venta. Revisa lo que subió de precio y frena lo que no sea urgente."
       : "El gasto se comió la venta. Conviene no repetir ese patrón.",
@@ -546,7 +550,8 @@ function platillosDeLaSemana(desde, hasta) {
 function avisosParaActuar() {
   const semanas = store.ventasSemanas(14);
   const wk = semanas[0], prevWk = semanas[1] || null;
-  const cWk = wk.venta > 0 ? (wk.gastoVar ?? wk.gasto) / wk.venta * 100 : 0;
+  const baseNeta = wk.ventaNeta > 0 ? wk.ventaNeta : (wk.venta > 0 ? wk.venta / 1.16 : 0);
+  const cWk = baseNeta > 0 ? (wk.gastoVar ?? wk.gasto) / baseNeta * 100 : 0;
   const metaWk = store.metaDeSemana(wk.desde);
   const gfSem = store.gastoFijoMensual() / 30 * 7;
   const contrib = 1 - (num(store.state.config.costoVarPct) || 26) / 100;
@@ -563,7 +568,7 @@ function avisosParaActuar() {
       ? `${M.compra}Vas en <b>${money(pred.gastoSemana)}</b> de tu meta <b>${money(pred.meta)}</b>, pero según tu ritmo aún te falta pedir <b>${nombres}</b> (~${money(pred.costoPendiente)}). Ojo, te pasarías del presupuesto.`
       : `${M.compra}Según tu ritmo de compras, aún te falta pedir <b>${nombres}</b> (~${money(pred.costoPendiente)}).`);
   }
-  if (wk.venta > 0 && cWk > 45) acc.push(`${M.alerta}Tu costo de insumos va en <b>${Math.round(cWk)}%</b> (sano ≤35%). Sube precio, ajusta porciones o baja mermas.`);
+  if (baseNeta > 0 && cWk > 45) acc.push(`${M.alerta}Tus compras de costo de venta van en <b>${Math.round(cWk)}%</b> de la venta sin IVA (sano ≤35%). Sube precio, ajusta porciones o baja mermas.`);
   const antLun = new Date(wk.lunes); antLun.setDate(antLun.getDate() - 7);
   const antPar = store.semanaParcial(antLun, diasWk);
   const estePar = store.semanaParcial(wk.lunes, diasWk);
@@ -683,13 +688,15 @@ function renderOwner(el) {
       const antLun = new Date(r.lunes); antLun.setDate(antLun.getDate() - 7);
       const ant = store.semanaParcial(antLun, diasCmp);
       dVenta = ant.venta > 0 ? (este.venta - ant.venta) / ant.venta : null;
-      const pctAnt = ant.venta > 0 ? ant.gastoVar / ant.venta * 100 : null;
-      const pctEste = este.venta > 0 ? este.gastoVar / este.venta * 100 : null;
-      dPct = pctAnt != null && pctEste != null ? pctEste - pctAnt : null;
+      const esteN = agregarRango(isoDe(r.lunes), isoDe(new Date(r.lunes.getFullYear(), r.lunes.getMonth(), r.lunes.getDate() + diasCmp - 1)));
+      const antFin = new Date(antLun.getFullYear(), antLun.getMonth(), antLun.getDate() + diasCmp - 1);
+      const antN = agregarRango(isoDe(antLun), isoDe(antFin));
+      dPct = antN.ingreso > 0 && esteN.ingreso > 0
+        ? (esteN.gastoVar / esteN.ingreso * 100) - (antN.gastoVar / antN.ingreso * 100) : null;
       cmpTxt = `Contra los mismos ${diasCmp} día${diasCmp === 1 ? "" : "s"} de la semana pasada`;
     } else {
       const ant = agregarRango(prev.desde, prev.hasta);
-      dVenta = ant.ingreso > 0 ? (ingreso - ant.ingreso) / ant.ingreso : null;
+      dVenta = ant.ingresoConIva > 0 ? (per.ingresoConIva - ant.ingresoConIva) / ant.ingresoConIva : null;
       const pctAnt = ant.ingreso > 0 ? ant.gastoVar / ant.ingreso * 100 : null;
       dPct = pctAnt != null && ingreso > 0 ? foodCost - pctAnt : null;
       cmpTxt = "Contra la semana anterior, ya cerrada";
@@ -704,7 +711,7 @@ function renderOwner(el) {
       const rr = rangoPeriodo("semana", off + i);
       serie.push({ lun: rr.lunes, etq: etqBarra(rr.lunes), vista: i === 0, ...agregarRango(rr.desde, rr.hasta) });
     }
-    const maxSerie = Math.max(1, ...serie.map((s) => s.ingreso));
+    const maxSerie = Math.max(1, ...serie.map((s) => s.ingresoConIva || 0));
 
     const metaWk = store.metaDeSemana(r.desde);
     const pctMeta = metaWk > 0 ? Math.min(100, 100 * gastoVar / metaWk) : 0;
@@ -749,21 +756,24 @@ function renderOwner(el) {
       </div>
 
       <section class="card" style="text-align:center;padding:18px 16px" aria-labelledby="util-tit">
-        <div id="util-tit" class="sub" style="text-transform:uppercase;letter-spacing:.09em;font-size:10.5px">Utilidad de la semana${info.icono("utilidad")}</div>
+        <div id="util-tit" class="sub" style="text-transform:uppercase;letter-spacing:.09em;font-size:10.5px">Utilidad estimada${info.icono("utilidad")}</div>
         <div style="font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:${colU}">${sinDatos ? "—" : money(utilidad)}</div>
         <div style="font-weight:700;color:${colU}">${verdicto}${esActual && !sinDatos ? " (en curso)" : ""}</div>
         <div class="row-stats" style="margin-top:14px;text-align:left">
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px);color:var(--verde-claro)">${kmoney(ingreso)}</div><div class="l">Ingreso${info.icono("ventaSemana")}</div></div>
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px);color:var(--verde-claro)">${kmoney(per.ingresoConIva)}</div><div class="l">Venta con IVA${info.icono("ventaSemana")}</div></div>
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${kmoney(ingreso)}</div><div class="l">Venta sin IVA</div></div>
+        </div>
+        <div class="row-stats" style="margin-top:10px;text-align:left">
           <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px)">${kmoney(gasto)}</div><div class="l">Gasto</div></div>
           <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px)">${kmoney(gastoVar)}</div><div class="l">Gasto variable</div></div>
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px);color:${ingreso > 0 ? costoCol : "var(--gris)"}">${ingreso > 0 ? Math.round(foodCost) + "%" : "—"}</div><div class="l">Food cost${info.icono("costoInsumos")}</div></div>
+          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px);color:${ingreso > 0 ? costoCol : "var(--gris)"}">${ingreso > 0 ? Math.round(foodCost) + "%" : "—"}</div><div class="l">Compras de costo de venta %${info.icono("costoInsumos")}</div></div>
         </div>
-        <p class="sub" style="margin:10px 0 0;text-align:left">${cmpTxt}: venta ${flecha(dVenta)}, costo ${flecha(dPct, { puntos: true, invertida: true })}.</p>
+        <p class="sub" style="margin:10px 0 0;text-align:left">${cmpTxt}: venta ${flecha(dVenta)}, compras ${flecha(dPct, { puntos: true, invertida: true })}.</p>
         <div class="decision-estado ${est.clase}" role="status" style="margin-top:12px;text-align:left">
           <div><b>${est.titulo}</b> · ${est.pct}<div class="sub">${est.hacer}</div></div>
         </div>
-        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">Food cost = gasto variable ÷ ingreso. El gasto operativo no entra. La venta es con IVA.</p>
-        ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:6px;text-align:left">${per.sinDesglose} ticket(s) por ${money(per.montoSinDesglose)} no tienen líneas, así que cuentan enteros como variable y el food cost sale más alto de lo real.</p>` : ""}
+        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">Utilidad estimada = venta sin IVA − gasto de tickets − fijos del periodo. Compras de costo de venta % = gasto variable ÷ venta sin IVA. La venta con IVA es la del corte.</p>
+        ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:6px;text-align:left">${per.sinDesglose} ticket(s) por ${money(per.montoSinDesglose)} no tienen líneas, así que cuentan enteros como variable y el % de compras sale más alto de lo real.</p>` : ""}
         ${gfSem === 0 ? `<p class="sub" style="margin-top:8px;text-align:left">Registra tus gastos fijos (Más → Gastos → Fijos) para la utilidad real.</p>` : ""}
       </section>
 
@@ -771,13 +781,14 @@ function renderOwner(el) {
         <h2 id="hist-tit" style="margin-bottom:8px">Tendencia · ocho semanas${info.icono("tendencia")}</h2>
         ${serie.map((s) => {
           const c = s.ingreso > 0 ? s.gastoVar / s.ingreso * 100 : 0;
+          const barra = s.ingresoConIva || 0;
           return `<div class="barra-row"${s.vista ? ' style="font-weight:700" aria-current="true"' : ""}>
             <span class="etq" style="width:92px;font-size:12px">${esc(s.etq)}</span>
-            <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * s.ingreso / maxSerie)}%;background:var(--verde-claro);opacity:${opac(s.ingreso, maxSerie)}"></span></span>
-            <span class="val" style="width:108px">${kmoney(s.ingreso)} · <span style="color:${s.ingreso > 0 ? (c <= 35 ? "var(--verde)" : c <= 45 ? "var(--amarillo)" : "var(--rojo)") : "var(--gris)"}">${s.ingreso > 0 ? Math.round(c) + "%" : "—"}</span></span>
+            <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * barra / maxSerie)}%;background:var(--verde-claro);opacity:${opac(barra, maxSerie)}"></span></span>
+            <span class="val" style="width:108px">${kmoney(barra)} · <span style="color:${s.ingreso > 0 ? (c <= 35 ? "var(--verde)" : c <= 45 ? "var(--amarillo)" : "var(--rojo)") : "var(--gris)"}">${s.ingreso > 0 ? Math.round(c) + "%" : "—"}</span></span>
           </div>`;
         }).join("")}
-        <div class="leyenda"><span><i style="background:var(--verde-claro)"></i>Ingreso</span><span>% = costo de insumos</span></div>
+        <div class="leyenda"><span><i style="background:var(--verde-claro)"></i>Venta con IVA</span><span>% = compras de costo de venta sobre venta sin IVA</span></div>
       </section>
 
       ${actuar}

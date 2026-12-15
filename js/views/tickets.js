@@ -142,6 +142,11 @@ export function render(el) {
       const b = e.target; b.disabled = true; b.textContent = "Guardando…";
       try {
         const v = ed.getValue();
+        const rara = store.avisoFechaTicket(v.fecha);
+        if (rara) {
+          const sigueFecha = await confirmar("Fecha rara", `<p style="margin:0">${rara} Si estás seguro, se guarda así.</p>`);
+          if (!sigueFecha) { b.disabled = false; b.textContent = "Guardar"; return; }
+        }
         const avisos = store.avisosAlGuardar([v], { excluirIds: [id] });
         if (avisos.alzas.length || avisos.duplicados.length) {
           const sigue = await confirmar(tituloAvisos(avisos), htmlAvisos(avisos));

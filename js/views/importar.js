@@ -158,6 +158,12 @@ const CAMPOS = {
   producto:   ["articulo de la orden", "nombre del articulo", "articulo", "producto", "platillo",
                "descripcion", "nombre", "item"],
   cantidad:   ["cantidad del articulo", "cantidad", "unidades", "uds", "piezas", "qty", "quantity", "vendidos"],
+  // Más específicos que "venta": si no, "venta neta" se la queda el alias "venta".
+  ventaBruta: ["venta bruta"],
+  ventaNeta:  ["venta neta", "venta sin iva"],
+  descuentos: ["descuentos totales", "descuento total", "descuentos"],
+  impuestos:  ["impuestos", "iva"],
+  propinas:   ["propinas", "propina"],
   venta:      ["total de articulo", "total articulos", "venta total mxn", "venta total", "importe",
                "total", "monto", "subtotal", "venta"],
 };
@@ -434,14 +440,139 @@ function parseVentasDia(rows, mapa, hdr) {
     if (!r) continue;
     const fecha = ddmmToISO(cel(r, mapa, "fecha"));
     if (!fecha) continue;                       // se salta subtítulos y filas de total
-    out.push({
+    const fila = {
       fecha,
       ventas_total: N(cel(r, mapa, "venta")),
       ordenes: N(cel(r, mapa, "ordenes")),
       comensales: N(cel(r, mapa, "comensales")),
-    });
+      origen: "parrot",
+    };
+    if (mapa.ventaBruta != null) fila.venta_bruta = N(cel(r, mapa, "ventaBruta"));
+    if (mapa.descuentos != null) fila.descuentos = N(cel(r, mapa, "descuentos"));
+    if (mapa.impuestos != null) fila.impuestos = Math.abs(N(cel(r, mapa, "impuestos")));
+    if (mapa.ventaNeta != null) fila.venta_neta = N(cel(r, mapa, "ventaNeta"));
+    if (mapa.propinas != null) fila.propinas = N(cel(r, mapa, "propinas"));
+    out.push(fila);
   }
   return out;
+}
+
+// IVA y venta neta del detalle. Impuestos de Parrot a veces vienen en negativo.
+function sumarFiscal(o, r, mapa) {
+  if (mapa.descuentos != null) o.descuentos = (o.descuentos || 0) + N(cel(r, mapa, "descuentos"));
+  if (mapa.impuestos != null) o.impuestos = (o.impuestos || 0) + Math.abs(N(cel(r, mapa, "impuestos")));
+  if (mapa.ventaNeta != null) o.venta_neta = (o.venta_neta || 0) + N(cel(r, mapa, "ventaNeta"));
+}
+
+// Hoja "Resumen" de Parrot: pares etiqueta / monto, no una tabla.
+// La venta neta del día sale de aquí, no de sumar el detalle por producto.
+function escanearResumen(rows) {
+  const quiere = {
+    venta_bruta: ["venta bruta"],
+    descuentos: ["descuentos totales", "descuentos"],
+    reembolsos: ["reembolsos", "cancelaciones"],
+    impuestos: ["impuestos", "iva"],
+    venta_neta: ["venta neta"],
+    ventas_total: ["venta total"],
+    propinas: ["propinas", "propina"],
+    num_pagos: ["numero de pagos", "num pagos", "pagos"],
+  };
+  const out = {};
+  let fecha = null;
+  let hallados = 0;
+  for (const r of rows || []) {
+    if (!Array.isArray(r)) continue;
+    const lab = norm(r[0]);
+    const val = r[1] != null ? r[1] : r[2];
+    if (!fecha) {
+      if (lab === "fecha" || lab === "dia") fecha = ddmmToISO(val) || ddmmToISO(r[0]);
+      else fecha = ddmmToISO(r[0]) || ddmmToISO(val);
+    }
+    for (const [k, alias] of Object.entries(quiere)) {
+      if (out[k] != null) continue;
+      if (!alias.includes(lab)) continue;
+      if (val == null || val === "" || (typeof val !== "number" && !/^-?\d/.test(String(val).trim()))) continue;
+      let n = N(val);
+      if (k === "impuestos") n = Math.abs(n);
+      if (k === "num_pagos") n = Math.round(n);
+      out[k] = n;
+      hallados++;
+    }
+  }
+  if (hallados < 2) return null;
+  return { fecha, origen: "parrot", ...out };
+}
+
+function resumenDelLibro(wb, XLSX) {
+  let found = null;
+  for (const nombre of wb.SheetNames || []) {
+    let rows;
+    try { rows = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { header: 1 }); }
+    catch { continue; }
+    const r = escanearResumen(rows);
+    if (!r) continue;
+    found = { ...(found || {}) };
+    for (const [k, v] of Object.entries(r)) {
+      if (v == null || v === "") continue;
+      if (found[k] == null) found[k] = v;
+    }
+  }
+  return found;
+}
+
+const CAMPOS_CORTE_NUEVOS = ["venta_bruta", "descuentos", "reembolsos", "impuestos", "venta_neta", "propinas", "num_pagos", "origen"];
+
+function camposNuevosCorte(src) {
+  const o = {};
+  for (const k of CAMPOS_CORTE_NUEVOS) if (src[k] != null && src[k] !== "") o[k] = src[k];
+  return o;
+}
+
+// Inserta o actualiza. Si la migración todavía no está aplicada, quita la
+// columna que PostgREST no conoce y reintenta. Nunca bloquea la carga vieja.
+async function escribirTabla(tabla, payload, { update } = {}) {
+  let actual = { ...payload };
+  let aviso = "";
+  for (let i = 0; i < 8; i++) {
+    const q = update
+      ? supabase.from(tabla).update(actual).match(update)
+      : supabase.from(tabla).insert(actual);
+    const { error } = await q;
+    if (!error) return aviso;
+    const m = /Could not find the '([^']+)' column/i.exec(error.message || "");
+    if (!m || !(m[1] in actual)) throw new Error(error.message);
+    aviso = aviso || `⚠️ La base todavía no tiene la columna ${m[1]}. Se guardó el resto. Aplica la migración del MVP y vuelve a importar.`;
+    delete actual[m[1]];
+    if (!Object.keys(actual).length) return aviso;
+  }
+  return aviso;
+}
+
+async function insertarFilas(tabla, rows) {
+  if (!rows.length) return "";
+  let lote = rows.map((r) => ({ ...r }));
+  let aviso = "";
+  for (let i = 0; i < 8; i++) {
+    const { error } = await supabase.from(tabla).insert(lote);
+    if (!error) return aviso;
+    const m = /Could not find the '([^']+)' column/i.exec(error.message || "");
+    if (!m) throw new Error(error.message);
+    const col = m[1];
+    if (!lote.some((r) => col in r)) throw new Error(error.message);
+    aviso = aviso || `⚠️ La base todavía no tiene la columna ${col} en ${tabla}. Aplica la migración del MVP y vuelve a importar.`;
+    lote = lote.map((r) => { const c = { ...r }; delete c[col]; return c; });
+  }
+  throw new Error("no pude guardar " + tabla);
+}
+
+// efectivo + tarjeta + transferencia contra la venta. Solo avisa.
+function avisoPagos(c) {
+  const suma = N(c.efectivo) + N(c.tarjeta) + N(c.transferencia);
+  const venta = N(c.ventas_total);
+  if (!(venta > 0) || suma === 0) return "";
+  const tol = Math.max(1, Math.abs(N(c.diferencia)));
+  if (Math.abs(suma - venta) <= tol) return "";
+  return `⚠️ ${c.fecha || ""}: efectivo + tarjeta + transferencia (${money(suma)}) no cuadra con la venta del corte (${money(venta)}). Se guardó igual.`;
 }
 
 // ── Una línea por artículo vendido → productos + modificadores + combos ──
@@ -482,6 +613,7 @@ function parseLineasOrden(rows, mapa, hdr) {
     const o = prods.get(k) || { producto: nom, categoria: cat, cantidad: 0, venta: 0 };
     o.cantidad += cant;
     o.venta += N(cel(r, mapa, "venta"));
+    sumarFiscal(o, r, mapa);
     prods.set(k, o);
   }
   return { prods: [...prods.values()], mods, combos, desde: minF, hasta: maxF };
@@ -501,6 +633,7 @@ function parseProductosSimple(rows, mapa, hdr) {
     const o = agg.get(k) || { producto: nom, categoria: cat, cantidad: 0, venta: 0 };
     o.cantidad += N(cel(r, mapa, "cantidad"));
     o.venta += N(cel(r, mapa, "venta"));
+    sumarFiscal(o, r, mapa);
     agg.set(k, o);
   }
   return [...agg.values()];
@@ -559,14 +692,25 @@ async function importarCorte(c) {
   // Si ese día ya tenía la venta puesta por el reporte de ventas, quítala: el
   // corte de caja es más completo (efectivo, tarjeta) y manda. Evita duplicar.
   await supabase.from("cortes").delete().eq("fecha", c.fecha).is("corte", null);
-  const { error } = await supabase.from("cortes").insert(c);
-  if (error) throw new Error(error.message);
+  return escribirTabla("cortes", c);
 }
 
 // Guarda la venta de cada día del reporte de ventas. Un día que YA tiene corte de
 // caja no se toca (el corte trae más detalle); y nunca se deja más de una fila por
 // día, para que la venta jamás se cuente doble.
-async function importarVentasDia(filas) {
+function conResumen(filas, wb, XLSX) {
+  if (!wb) return filas;
+  const resu = resumenDelLibro(wb, XLSX);
+  if (!resu) return filas;
+  return filas.map((f) => {
+    if (resu.fecha && f.fecha !== resu.fecha && filas.length !== 1) return f;
+    // El Resumen del día pisa la venta neta y el IVA de la fila: el detalle
+    // por producto no reparte los descuentos de la orden.
+    return { ...f, ...camposNuevosCorte(resu), origen: "parrot" };
+  });
+}
+
+async function importarVentasDia(filas, logs) {
   if (!filas.length) throw new Error("no encontré días con venta en ese reporte");
   let nuevos = 0, conCorte = 0, total = 0;
   for (const f of filas) {
@@ -578,13 +722,24 @@ async function importarVentasDia(filas) {
       const { error: e1 } = await supabase.from("cortes").delete().in("id", auto);
       if (e1) throw new Error(e1.message);
     }
-    if ((previos || []).some((c) => c.corte != null)) { conCorte++; continue; }
-    const { error: e2 } = await supabase.from("cortes").insert({
+    if ((previos || []).some((c) => c.corte != null)) {
+      conCorte++;
+      // El corte manda en la venta. Si este archivo trae IVA o venta neta,
+      // se escriben encima sin tocar ventas_total ni las formas de pago.
+      const extra = camposNuevosCorte(f);
+      if (Object.keys(extra).length) await escribirTabla("cortes", extra, { update: { fecha: f.fecha } });
+      continue;
+    }
+    const avisoIns = await escribirTabla("cortes", {
       corte: null, fecha: f.fecha, persona: "",
-      ventas_total: f.ventas_total, efectivo: 0, tarjeta: 0, transferencia: 0, diferencia: 0,
+      ventas_total: f.ventas_total, efectivo: N(f.efectivo), tarjeta: N(f.tarjeta),
+      transferencia: N(f.transferencia), diferencia: N(f.diferencia),
+      ...camposNuevosCorte(f),
     });
-    if (e2) throw new Error(e2.message);
+    if (avisoIns) f._avisoCol = avisoIns;
     nuevos++; total += f.ventas_total;
+    const ap = avisoPagos(f);
+    if (ap && logs) logs.push(ap);
   }
   // El corte solo guarda dinero. Comensales y órdenes viven en kpis_dia, que es
   // de donde salen el ticket promedio y la ocupación — antes se leían del Excel
@@ -771,8 +926,8 @@ async function cargarProductos(prows, wk, fechaDia) {
   del = fechaDia ? del.eq("fecha", fechaDia) : del.is("fecha", null);
   const { error: ed } = await del;
   if (ed) throw new Error(ed.message);
-  const { error: ei } = await supabase.from("productos_venta").insert(rows);
-  if (ei) throw new Error(ei.message);
+  const avisoProd = await insertarFilas("productos_venta", rows);
+  if (avisoProd) rows._aviso = avisoProd;
   return { periodo, filas: rows.length };
 }
 
@@ -1032,9 +1187,15 @@ export function montar(el) {
         }
         if (it.tipo === "corte") {
           const c = parseCorte(XLSX.utils.sheet_to_json(it.wb.Sheets["Detalle corte de caja"], { header: 1 }));
-          await importarCorte(c);
+          const resu = resumenDelLibro(it.wb, XLSX);
+          if (resu) Object.assign(c, camposNuevosCorte(resu), { origen: "parrot" });
+          const avisoCol = await importarCorte(c);
           if (c.fecha) diaRef = c.fecha;   // el corte de caja trae la fecha exacta del día
-          logs.push(`✅ Corte #${c.corte} · ${c.fecha} · ${money(c.ventas_total)}`);
+          logs.push(`✅ Corte #${c.corte} · ${c.fecha} · ${money(c.ventas_total)}` +
+            (c.venta_neta != null ? ` · neta ${money(c.venta_neta)}` : ""));
+          const ap = avisoPagos(c);
+          if (ap) logs.push(ap);
+          if (avisoCol) logs.push(avisoCol);
         } else if (it.tipo === "producto") {
           const p = parseProducto(it.wb, XLSX);
           const r = await importarProducto(p);
@@ -1053,16 +1214,16 @@ export function montar(el) {
               : `✅ Variantes ${r.periodo} · ${r.filas} líneas platillo/variante`);
         } else if (it.tipo === "gen-ordenes") {
           await guardarMeseros(it.gen, logs);
-          const filas = parseOrdenes(it.gen.rows, it.gen.mapa, it.gen.hdr);
-          const r = await importarVentasDia(filas);
+          const filas = conResumen(parseOrdenes(it.gen.rows, it.gen.mapa, it.gen.hdr), it.wb, XLSX);
+          const r = await importarVentasDia(filas, logs);
           if (filas.length === 1) diaRef = filas[0].fecha;
           logs.push(`✅ Detalle de órdenes · ${filas.length} día(s) · ${money(r.total)} · ${Math.round(r.comensales)} comensales`);
         } else if (it.tipo === "gen-ventasdia") {
-          const filas = parseVentasDia(it.gen.rows, it.gen.mapa, it.gen.hdr);
-          const r = await importarVentasDia(filas);
+          const filas = conResumen(parseVentasDia(it.gen.rows, it.gen.mapa, it.gen.hdr), it.wb, XLSX);
+          const r = await importarVentasDia(filas, logs);
           if (filas.length === 1) diaRef = filas[0].fecha;
           const detalle = r.conCorte
-            ? ` (${r.conCorte} día(s) ya tenían corte de caja, no los toqué)`
+            ? ` (${r.conCorte} día(s) ya tenían corte: no cambié la venta, sí el IVA y la neta si venían)`
             : "";
           logs.push(`✅ Venta por día · ${r.nuevos} día(s) · ${money(r.total)}${detalle}` +
             (r.conKpi ? ` · ${Math.round(r.comensales)} comensales` : " · sin comensales en el reporte"));

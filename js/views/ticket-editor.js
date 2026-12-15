@@ -1,6 +1,7 @@
 // Editor de un ticket (proveedor, fecha y líneas). Se reutiliza al
 // capturar un ticket nuevo y al corregir uno existente.
 import { AREAS, COLOR_AREA, TIPOS, unidadesConocidas, num, money, comprasHabituales, proveedoresConocidos, sugerirProveedor, proveedoresDir, emparejarProveedorDir, mejorMatchProveedor, normProv } from "../store.js";
+import { CUENTAS_LINEA } from "../cuentas-linea.js";
 
 function opciones(lista, sel) {
   return lista.map((o) => `<option value="${o}"${o === sel ? " selected" : ""}>${o}</option>`).join("");
@@ -32,6 +33,12 @@ function lineaHTML(l = {}) {
       <label class="campo"><span>Monto total</span>
         <input data-f="monto" type="number" step="any" inputmode="decimal" value="${l.monto ?? ""}" data-monto /></label>
     </div>
+    <label class="campo"><span>Cuenta</span>
+      <select data-f="cuenta">
+        <option value=""${!l.cuenta ? " selected" : ""}>Sin cuenta</option>
+        ${CUENTAS_LINEA.map((c) => `<option value="${escapar(c)}"${c === l.cuenta ? " selected" : ""}>${escapar(c)}</option>`).join("")}
+      </select>
+    </label>
   </div>`;
 }
 
@@ -70,6 +77,7 @@ export function crearEditor(contenedor, ticket = {}) {
     </div>
     <datalist id="unidadDL">${unidadesConocidas().map((u) => `<option value="${escapar(u)}"></option>`).join("")}</datalist>
     <div class="titulo-seccion" style="margin-top:6px">Líneas</div>
+    <p class="sub" style="margin:0 0 8px">Elige la cuenta de cada línea. El tipo sigue decidiendo qué entra al % de compras. Una línea nueva queda en por revisar y no entra sola.</p>
     <div data-lineas>${lineas.map(lineaHTML).join("")}</div>
     <button type="button" class="btn sec chico" data-add>+ Agregar línea</button>
     <div style="text-align:right;margin-top:12px;font-weight:700" data-total></div>
@@ -144,7 +152,7 @@ export function crearEditor(contenedor, ticket = {}) {
   }
 
   contenedor.querySelector("[data-add]").addEventListener("click", () => {
-    cont.insertAdjacentHTML("beforeend", lineaHTML({}));
+    cont.insertAdjacentHTML("beforeend", lineaHTML({ cuenta: "por revisar", area: "otro", tipo: "operativo" }));
     recalc();
   });
 
@@ -170,7 +178,8 @@ export function crearEditor(contenedor, ticket = {}) {
         const g = (f) => { const el = row.querySelector(`[data-f="${f}"]`); return el ? el.value : ""; };
         return {
           descripcion: g("descripcion"), codigo: g("codigo"), cantidad: g("cantidad"), unidad: g("unidad"),
-          precio_unitario: g("precio_unitario"), area: g("area"), tipo: g("tipo"), monto: g("monto")
+          precio_unitario: g("precio_unitario"), area: g("area"), tipo: g("tipo"),
+          cuenta: g("cuenta"), monto: g("monto")
         };
       }).filter((l) => l.descripcion || num(l.monto));
       return {

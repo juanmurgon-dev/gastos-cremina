@@ -196,14 +196,17 @@ export function parsearTicketLocal(texto, { laxo = false } = {}) {
     if (!pareceArticulo(desc)) continue;
 
     lineas.push({
-      area: "cocina",
+      // No se asume cocina ni costo de venta: hasta que alguien elija la
+      // cuenta, la línea queda por revisar y no entra al % de compras.
+      area: "otro",
       descripcion: desc.slice(0, 60),
       cantidad,
       unidad,
       precio_unitario: unitario != null ? unitario
         : cantidad > 1 ? Math.round((monto / cantidad) * 100) / 100 : monto,
       monto,
-      tipo: "costo de venta",
+      tipo: "operativo",
+      cuenta: "por revisar",
       notas: "",
     });
   }
@@ -240,7 +243,7 @@ export function parsearTicketLocal(texto, { laxo = false } = {}) {
     motivo,
     leidas: candidatas,
     aviso: confiable
-      ? "La suma cuadra con el total del ticket. Revisa el área de cada línea."
+      ? "La suma cuadra con el total del ticket. Cada línea queda por revisar: elige su cuenta."
       : "",
   };
 }

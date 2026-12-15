@@ -8,16 +8,16 @@
 
 const EXPL = {
   utilidad: {
-    t: "Utilidad de la semana",
-    q: "Lo que de verdad te queda después de pagar todo.",
-    c: "Venta − compras del periodo − la parte de esta semana de tus gastos fijos.",
-    d: "La venta sale de los cortes de caja; las compras, de tus tickets; los fijos, de Gastos → Fijos. Si la semana va a medias, se proyecta al cierre con el ritmo de la semana pasada.",
+    t: "Utilidad estimada",
+    q: "Una aproximación de lo que queda en la semana. No es la utilidad contable: no usa inventario.",
+    c: "Venta sin IVA − compras del periodo − la parte de los gastos fijos de esos días.",
+    d: "Si el corte no trae venta neta, se estima como la venta con IVA ÷ 1.16. La venta con IVA se sigue mostrando para que cuadre con el corte. Los fijos salen de Gastos → Fijos.",
   },
   costoInsumos: {
-    t: "Costo de insumos (%)",
-    q: "De cada $100 que vendes, cuánto se te fue en comprar insumos. Es el número que más cuida tu margen.",
-    c: "Gasto VARIABLE ÷ venta × 100. Sano ≤ 35%, ojo 36–45%, alto arriba de 45%.",
-    d: "Solo cuenta el costo de venta: lo que entra al plato y al vaso. La limpieza, el gas, los desechables y los servicios NO cuentan, aunque los hayas comprado para la cocina — por eso este número es más bajo que el 'Gasto' de al lado. La venta son los cortes de caja del mismo periodo.",
+    t: "Compras de costo de venta %",
+    q: "De cada $100 de venta sin IVA, cuánto se fue en compras marcadas como costo de venta. No es el food cost: ese nombre queda para el costo real o de receta.",
+    c: "Gasto variable ÷ venta sin IVA × 100. Sano ≤ 35%, ojo 36–45%, alto arriba de 45%.",
+    d: "Solo entran las líneas con tipo costo de venta. La limpieza y el piso no entran si están como operativo. Si el día no tiene venta neta guardada, la venta sin IVA es la del corte ÷ 1.16.",
   },
   venderDia: {
     t: "Vender/día para ganar",
@@ -26,10 +26,10 @@ const EXPL = {
     d: "Los gastos fijos salen de Gastos → Fijos. El % de costo variable se ajusta en tu configuración (por defecto 26%).",
   },
   ventaSemana: {
-    t: "Venta de la semana",
-    q: "Todo lo que vendió el restaurante en la semana.",
-    c: "Suma de la venta total de los cortes de caja de la semana.",
-    d: "Sale de los cortes que subes en Ventas → Importar. “Parcial” = solo los días que llevas de la semana.",
+    t: "Venta con IVA",
+    q: "La venta del corte de caja, con IVA, para que cuadre con Parrot.",
+    c: "Suma de ventas_total de los cortes de la semana.",
+    d: "Los porcentajes y la utilidad estimada no usan esta cifra: usan la venta sin IVA.",
   },
   metaCompras: {
     t: "Meta de compras",

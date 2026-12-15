@@ -107,8 +107,8 @@ function resumen(cont) {
       <div id="vchart">${chartVenta()}</div>
     </div>
     <div class="card">
-      <h2>Gasto vs Venta (costo %)${info.icono("costoInsumos")}</h2>
-      <p class="sub" style="margin-top:0">Cuánto de tu venta se fue en compras. Menos % = mejor margen.</p>
+      <h2>Compras de costo de venta %${info.icono("costoInsumos")}</h2>
+      <p class="sub" style="margin-top:0">La venta de la tabla es con IVA, para que cuadre con el corte. El % usa venta sin IVA.</p>
       ${tablaCosto(conVenta)}
     </div>
     <div class="card">
@@ -513,16 +513,17 @@ function tablaCosto(semanas) {
       <span class="etq" style="width:96px">Semana</span>
       <span style="flex:1;text-align:right">Venta</span>
       <span style="flex:1;text-align:right">Gasto</span>
-      <span style="width:56px;text-align:right">Costo</span></div>
+      <span style="width:64px;text-align:right">Compras %</span></div>
     ${semanas.map((s) => {
       const gv = s.gastoVar ?? s.gasto; // costo de insumos, sin operativo
-      const pct = s.venta > 0 ? (gv / s.venta) * 100 : 0;
+      const base = s.ventaNeta > 0 ? s.ventaNeta : (s.venta > 0 ? s.venta / 1.16 : 0);
+      const pct = base > 0 ? (gv / base) * 100 : 0;
       const col = pct === 0 ? "var(--gris)" : pct <= 35 ? "var(--verde)" : pct <= 45 ? "var(--amarillo)" : "var(--rojo)";
       return `<div class="barra-row">
         <span class="etq" style="width:96px;font-size:12px">${s.etiqueta}</span>
         <span style="flex:1;text-align:right;font-variant-numeric:tabular-nums">${kmoney(s.venta)}</span>
         <span style="flex:1;text-align:right;font-variant-numeric:tabular-nums">${kmoney(gv)}</span>
-        <span style="width:56px;text-align:right;font-weight:700;color:${col}">${s.venta > 0 ? Math.round(pct) + "%" : "—"}</span></div>`;
+        <span style="width:64px;text-align:right;font-weight:700;color:${col}">${base > 0 ? Math.round(pct) + "%" : "—"}</span></div>`;
     }).join("")}`;
 }
 
