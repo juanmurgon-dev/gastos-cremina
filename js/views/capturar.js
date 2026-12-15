@@ -23,6 +23,7 @@ export function render(el, ctx) {
           <input id="file" type="file" accept="image/*" hidden />
         </label>
         <button class="btn sec" id="btn-texto">Escribir a mano</button>
+        <button class="btn light" id="ver-tickets" type="button" style="margin-top:6px">Ver tickets guardados</button>
       </div>
     </div>
 
@@ -145,6 +146,7 @@ Cilantro 15"></textarea>
 
   // ── Modo texto ──
   el.querySelector("#btn-texto").addEventListener("click", () => paso("texto"));
+  el.querySelector("#ver-tickets").addEventListener("click", () => { location.hash = "#/insumos?s=tickets"; });
   el.querySelector("#txt-cancelar").addEventListener("click", () => paso("inicio"));
   el.querySelector("#txt-analizar").addEventListener("click", () => {
     const texto = el.querySelector("#txt").value.trim();

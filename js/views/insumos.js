@@ -2,9 +2,7 @@
 import * as store from "../store.js";
 import { COLOR_AREA, AREAS, money, fechaBonita } from "../store.js";
 import { descargarCSV } from "../csv.js";
-import * as capturar from "./capturar.js";
 import * as tickets from "./tickets.js";
-import * as proveedores from "./proveedores.js";
 import * as ritmo from "./ritmo.js";
 import * as requisicion from "./requisicion.js";
 import { verFoto } from "../lightbox.js";
@@ -36,19 +34,20 @@ export function render(el, ctx) {
   // Roles de área (barista / ayudante): solo Requisición. Capturar, Tickets,
   // Precios y Proveedores exponen lo que le pagamos a cada proveedor.
   const soloRequis = !store.esJefe();
-  let sub = soloRequis ? "requisicion" : "capturar";
+  const pedido = new URLSearchParams((location.hash.split("?")[1] || "")).get("s");
+  const subInicial = ["tickets", "requisicion", "precios"].includes(pedido) ? pedido : "tickets";
+  let sub = soloRequis ? "requisicion" : subInicial;
   let limpiar = null;
   el.innerHTML = `
     <div class="segmented" style="font-size:12.5px"${soloRequis ? ' hidden' : ''}>
-      <button data-s="capturar">Capturar</button>
       <button data-s="tickets">Tickets</button>
       <button data-s="requisicion">Requis.</button>
       <button data-s="precios">Precios</button>
-      <button data-s="proveedores">Prov.</button>
     </div>
     <div id="isub"></div>`;
   // Fuera las sub-pestañas que este restaurante no tiene en su plan.
-  sub = plan.podarSegmented(el, { capturar:"i.capturar", tickets:"i.tickets", requisicion:"i.requisicion", precios:"i.precios", proveedores:"i.proveedores" }, sub);
+  // Capturar es su propia pestaña. Proveedores vive en Más.
+  sub = plan.podarSegmented(el, { tickets:"i.tickets", requisicion:"i.requisicion", precios:"i.precios" }, sub);
   const subEl = el.querySelector("#isub");
   const btns = [...el.querySelectorAll(".segmented button")];
   btns.forEach((b) => b.addEventListener("click", () => { sub = b.dataset.s; marcar(); renderSub(); }));
@@ -56,10 +55,8 @@ export function render(el, ctx) {
   function renderSub() {
     if (typeof limpiar === "function") { try { limpiar(); } catch (e) {} }
     subEl.innerHTML = "";
-    limpiar = sub === "capturar" ? capturar.render(subEl, ctx)
-      : sub === "tickets" ? tickets.render(subEl, ctx)
+    limpiar = sub === "tickets" ? tickets.render(subEl, ctx)
       : sub === "requisicion" ? requisicion.render(subEl, ctx)
-      : sub === "proveedores" ? proveedores.render(subEl, ctx)
       : renderPrecios(subEl);
   }
   marcar(); renderSub();

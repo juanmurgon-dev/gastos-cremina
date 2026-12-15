@@ -82,5 +82,19 @@ test("Para actuar se prende con extras y no para todo Pro", () => {
   assert.equal(plan.ve("c.actuar"), false);
   plan.definir("pro", ["c.actuar"], ["c.actuar"]);
   assert.equal(plan.ve("c.actuar"), false);
+  // Lo que no es para decidir se apaga por restaurante y se vuelve a prender
+  // con extras. v.semana no viene en Pro: solo el restaurante que lo pida.
+  plan.definir("pro", ["v.semana"], ["v.meseros", "c.comensales", "c.rentabilidad", "inventario"]);
+  assert.equal(plan.ve("v.semana"), true);
+  assert.equal(plan.ve("v.meseros"), false);
+  assert.equal(plan.ve("c.comensales"), false);
+  assert.equal(plan.ve("c.rentabilidad"), false);
+  assert.equal(plan.ve("inventario"), false);
+  plan.definir("pro", [], []);
+  assert.equal(plan.ve("v.semana"), false);
+  assert.equal(plan.ve("v.meseros"), false);
+  plan.definir("pro", ["v.meseros", "c.comensales"], []);
+  assert.equal(plan.ve("v.meseros"), true);
+  assert.equal(plan.ve("c.comensales"), true);
   plan.definir(null, [], []);
 });

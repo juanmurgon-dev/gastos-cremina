@@ -544,3 +544,47 @@ select option { color: var(--foreground); }
 :root[data-tema="dark"] input:hover, :root[data-tema="dark"] select:hover, :root[data-tema="dark"] textarea:hover { background: var(--default-100); }
 :root[data-tema="dark"] input:focus, :root[data-tema="dark"] select:focus, :root[data-tema="dark"] textarea:focus { background: var(--content2); border-color: var(--default-400); }
 :root[data-tema="dark"] .marca-cifra, :root[data-tema="dark"] .wordmark-cifra { color: var(--secondary-500); }
+
+/* Decisión de la semana y ranking de meseros */
+a.menu-item { text-decoration: none; color: inherit; }
+nav.tabs a:focus-visible, .menu-item:focus-visible, .btn:focus-visible {
+  outline: 2px solid var(--primary-500); outline-offset: 2px;
+}
+.decision-estado {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  border-radius: var(--radius-md); padding: 12px 14px; margin: 4px 0 12px;
+}
+.decision-pct {
+  font-family: var(--display); font-weight: 800; flex: none;
+  font-size: clamp(34px, 11vw, 46px); letter-spacing: -.03em; line-height: .9;
+}
+.estado-bien { background: var(--success-100); color: var(--success-700); }
+.estado-mal { background: var(--danger-100); color: var(--danger-700); }
+.estado-vacio { background: var(--default-100); color: var(--default-700); }
+.decision-estado .sub { color: inherit; opacity: .85; }
+.semana-fila {
+  display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 8px;
+  align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--divider);
+  font-variant-numeric: tabular-nums; font-size: 13.5px;
+}
+.semana-fila:last-child { border-bottom: 0; }
+.tend-sube { color: var(--success-600); font-weight: 700; }
+.tend-baja { color: var(--danger-600); font-weight: 700; }
+.mesero-tabla { display: flex; flex-direction: column; }
+.mesero-fila {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px;
+  align-items: center; padding: 10px 0; border-bottom: 1px solid var(--divider); font-size: 13px;
+}
+.mesero-fila .num { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.mesero-head {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--default-500); padding-bottom: 4px;
+}
+.mesero-fila.es-destacado {
+  background: var(--success-100); margin: 0 -8px; padding: 10px 8px; border-radius: 10px; border-bottom: 0;
+}
+.platillo-fila, .precio-fila {
+  display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+  padding: 9px 0; border-bottom: 1px solid var(--divider); font-size: 14px;
+}
+.platillo-fila:last-child, .precio-fila:last-child { border-bottom: 0; }

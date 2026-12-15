@@ -3,7 +3,6 @@
 // ─────────────────────────────────────────────────────────────
 import { supabase, ENV } from "./supabase-init.js";
 import * as store from "./store.js";
-import * as plan from "./plan.js";
 import * as marca from "./marca.js";
 import * as preferencias from "./preferencias.js";
 import * as usuarios from "./usuarios.js";
@@ -12,60 +11,33 @@ import * as onboarding from "./onboarding.js";
 import { ic } from "./iconos.js";
 import * as tema from "./tema.js";
 
+import * as nav from "./nav.js";
 import * as inicio from "./views/inicio.js";
-import * as reportes from "./views/reportes.js";
-import * as ventasHub from "./views/ventas-hub.js";   // Ventas · Margen · Recetas
-import * as insumos from "./views/insumos.js";        // + Requisición adentro
-import * as inventario from "./views/inventario.js";
-import * as capacitacion from "./views/capacitacion.js";
+import * as insumos from "./views/insumos.js";
+import * as capturar from "./views/capturar.js";
+import * as mas from "./views/mas.js";
 
 // ⬇⬇ Al publicar una versión nueva: sube ESTE número, version.txt y el CACHE en sw.js.
 // Los tres tienen que decir la misma versión. Si version.txt y APP_VERSION
 // no coinciden, la app se recarga una vez en cada visita.
-export const APP_VERSION = "v3.407";
+export const APP_VERSION = "v3.408";
 export const APP_FECHA = "15 dic 2026";
 
 // El icono ya no es un emoji: lo dibuja `iconos.js`. Un emoji lo pinta el
 // sistema operativo — cambia de estilo entre iOS y Android y mete colores
 // que no son de la paleta.
+// Cuatro pestañas. Lo demás (ventas, gastos, inventario, meseros, ajustes)
+// vive bajo Más. Qué ve cada rol y cada plan está en nav.js.
 const VISTAS = {
-  inicio:      { mod: inicio,      ic: "inicio",     txt: "Inicio" },
-  ventas:      { mod: ventasHub,   ic: "ventas",     txt: "Ventas" },
-  insumos:     { mod: insumos,     ic: "insumos",    txt: "Insumos" },
-  inventario:  { mod: inventario,  ic: "inventario", txt: "Inventario" },
-  reportes:    { mod: reportes,    ic: "gastos",     txt: "Gastos" },
-  equipo:      { mod: capacitacion, ic: "equipo",    txt: "Equipo" }
+  inicio:    { mod: inicio,    ic: "inicio",    txt: "Inicio" },
+  capturar:  { mod: capturar,  ic: "capturar",  txt: "Capturar" },
+  insumos:   { mod: insumos,   ic: "insumos",   txt: "Insumos" },
+  mas:       { mod: mas,       ic: "mas",       txt: "Más" },
 };
 
-// Pestañas visibles por rol. Los que NO están aquí (owner, admin, gerente) ven
-// TODAS. En single-tenant (miRol=null) también ven todas.
-// (Recetas vive en Ventas; Requisición vive en Insumos.)
-//
-// barista y ayudante: SOLO su requisición y su conteo. Sin Inicio, porque el
-// tablero de Inicio muestra venta, utilidad y alertas de margen.
-// Esto es cosmético: el candado real es la RLS (supabase/roles-candados.sql).
-const TABS_ROL = {
-  // Giselle e Iván (chef) sí ven Equipo: son quienes evalúan en piso.
-  chef:     ["inicio", "ventas", "insumos", "inventario", "equipo"],
-  compras:  ["inicio", "insumos", "inventario"],
-  staff:    ["inicio", "insumos", "inventario"],
-  barista:  ["insumos", "inventario"],
-  ayudante: ["insumos", "inventario"],
-};
-// Dos filtros distintos que se aplican juntos:
-//   · el PLAN dice qué compró el restaurante (plan.js)
-//   · el ROL dice qué le toca a esta persona dentro del restaurante
-// Una pestaña se ve solo si pasa los dos.
-function tabsPermitidas() {
-  const permit = TABS_ROL[store.state.miRol];
-  return Object.keys(VISTAS).filter((k) => (!permit || permit.includes(k)) && plan.ve(k));
-}
-function puedeVer(clave) {
-  const permit = TABS_ROL[store.state.miRol];
-  return (!permit || permit.includes(clave)) && plan.ve(clave);
-}
-// Primera pestaña que sí puede ver (para roles que no tienen Inicio).
-function vistaInicial() { return tabsPermitidas()[0] || "inicio"; }
+function tabsPermitidas() { return nav.tabsPermitidas(); }
+function puedeVer(clave) { return nav.puedeVer(clave); }
+function vistaInicial() { return nav.vistaInicial(); }
 
 // Usuarios sin correo real: en el equipo de piso (barista, ayudante) nadie
 // quiere teclear un correo. Escriben "alexis" y aquí se le pega el dominio,
@@ -172,6 +144,7 @@ function montarShell(user) {
 
   const menuBtn = document.getElementById("menu");
   if (menuBtn) menuBtn.addEventListener("click", abrirMenu);
+  window.addEventListener("platify-ajustes", abrirMenu);
   const marcaEl = document.getElementById("marca");
   if (marcaEl) marcaEl.addEventListener("click", () => {
     if (!store.state.multiTenant || store.state.miRol === "owner") marca.abrirPersonalizar();
@@ -204,7 +177,7 @@ function montarShell(user) {
       rolPintado = store.state.miRol;
       cargadoPintado = store.state.rolCargado;
       pintarTabs();
-      if (!puedeVer(location.hash.replace("#/", "").split("?")[0] || "inicio")) {
+      if (!puedeVer(claveDeHash())) {
         location.hash = "#/" + vistaInicial();
       } else {
         // El rol llega DESPUÉS del primer render (la consulta es asíncrona), así
@@ -307,23 +280,44 @@ function pintarTabs() {
   // Sin rol conocido no se pintan pestañas: pintarlas mostraría las cinco a
   // todo el mundo por un instante, incluido quien solo debe ver dos.
   if (!store.state.rolCargado) { tabs.innerHTML = ""; return; }
+  const activo = tabActivo();
   tabs.innerHTML = tabsPermitidas().map((k) => {
     const v = VISTAS[k];
     const badge = k === "insumos" ? `<span class="tab-badge" data-badge="requisicion" hidden></span>` : "";
     return `<a href="#/${k}" data-k="${k}"><span class="ic">${ic(v.ic)}</span>${v.txt}${badge}</a>`;
   }).join("");
-  const clave = (location.hash.replace("#/", "") || "inicio");
-  tabs.querySelectorAll("a").forEach((a) => a.classList.toggle("activo", a.dataset.k === clave));
+  tabs.querySelectorAll("a").forEach((a) => a.classList.toggle("activo", a.dataset.k === activo));
   actualizarBadgeRequis();
 }
 
-// Badge rojo con el número de items pendientes (no comprados) de las requisiciones abiertas.
+// Badge rojo: cuántas LISTAS de requisición siguen abiertas, no cuántos
+// insumos traen. Una lista larga es una. El número se muestra entero.
 function actualizarBadgeRequis() {
   const b = document.querySelector('.tab-badge[data-badge="requisicion"]');
   if (!b) return;
-  const n = store.itemsPendientesRequis ? store.itemsPendientesRequis() : 0;
-  if (n > 0) { b.textContent = n > 99 ? "99+" : String(n); b.hidden = false; }
-  else { b.textContent = ""; b.hidden = true; }
+  const n = store.listasAbiertasRequis ? store.listasAbiertasRequis() : 0;
+  if (n > 0) {
+    b.textContent = String(n);
+    b.hidden = false;
+    b.setAttribute("aria-label", n === 1 ? "1 lista de requisición abierta" : n + " listas de requisición abiertas");
+  } else { b.textContent = ""; b.hidden = true; b.removeAttribute("aria-label"); }
+}
+
+// "#/mas/ventas" y el marcador viejo "#/ventas" abren lo mismo.
+function leerHash() {
+  const raw = (location.hash.replace(/^#\//, "").split("?")[0] || "");
+  const [a, b] = raw.split("/");
+  if (nav.esDestinoMas(a)) return { clave: "mas", sub: a };
+  return { clave: a || vistaInicial(), sub: b || "" };
+}
+function claveDeHash() {
+  const { clave, sub } = leerHash();
+  if (clave === "mas" && sub) return sub;
+  return clave || "inicio";
+}
+function tabActivo() {
+  const { clave } = leerHash();
+  return clave === "mas" ? "mas" : clave;
 }
 
 // Cuenta sin rol: en vez de dejarlo en una app vacía (o peor, en el asistente
@@ -390,21 +384,23 @@ function ruta() {
   }
   // "#/tickets?t=<id>" sigue siendo la vista "tickets": lo de después del ?
   // es para que la vista abra algo en concreto (ej. un ticket a corregir).
-  let clave = (location.hash.replace("#/", "").split("?")[0] || vistaInicial());
-  if (!VISTAS[clave]) clave = vistaInicial();
-  if (!puedeVer(clave)) clave = vistaInicial();   // rol sin acceso → su 1ª pestaña
+  let { clave, sub } = leerHash();
+  if (!VISTAS[clave]) { clave = vistaInicial(); sub = ""; }
+  if (clave === "mas" && sub && !puedeVer(sub)) sub = "";
+  if (!puedeVer(clave)) { clave = vistaInicial(); sub = ""; }
 
+  const firma = clave + "/" + sub;
   // Ya estamos en esa vista: no re-render (evita el doble click+hashchange).
-  if (clave === rutaActual && vistaEl.childElementCount > 0) return;
-  rutaActual = clave;
+  if (firma === rutaActual && vistaEl.childElementCount > 0) return;
+  rutaActual = firma;
 
   document.querySelectorAll("#tabs a").forEach((a) =>
-    a.classList.toggle("activo", a.dataset.k === clave));
+    a.classList.toggle("activo", a.dataset.k === (clave === "mas" ? "mas" : clave)));
 
   if (typeof limpiarVista === "function") { try { limpiarVista(); } catch (e) {} }
   vistaEl.innerHTML = "";
   window.scrollTo(0, 0);
-  limpiarVista = VISTAS[clave].mod.render(vistaEl, { user: usuarioActual }) || null;
+  limpiarVista = VISTAS[clave].mod.render(vistaEl, { user: usuarioActual, sub }) || null;
 }
 
 // ── ¿Hay versión nueva? ────────────────────────────────────────

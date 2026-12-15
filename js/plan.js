@@ -21,7 +21,8 @@ export const DESTINOS = {
   inventario: "Inventario",  reportes: "Gastos",  equipo: "Equipo",
 
   "v.ventas": "Venta por producto",  "v.margen": "Margen",
-  "v.recetas": "Recetas",            "v.meseros": "Meseros",
+  "v.recetas": "Recetas",            "v.meseros": "Meseros (detalle)",
+  "v.semana": "Meseros de la semana",
 
   "i.capturar": "Capturar ticket",   "i.tickets": "Tickets",
   "i.requisicion": "Requisición",    "i.precios": "Precios",
@@ -51,17 +52,21 @@ const LITE = [
 // Lite + cinco destinos que salen del reporte que el cliente YA descarga.
 const PRO = [
   ...LITE,
-  "ventas", "v.ventas", "v.meseros",
+  "ventas", "v.ventas",
   "i.requisicion",
-  "c.comensales", "c.rentabilidad", "c.tendencia",
+  "c.tendencia",
 ];
 
 const PLANES = { lite: LITE, pro: PRO, trial: PRO, starter: LITE };
 
-// Fuera del plan de fábrica, no del repo: v.margen, v.recetas, inventario y sus
-// tres pantallas, g.precio, equipo y las suyas, c.actuar, c.vistazo.
-// Cada una se prende por restaurante con `extras` (Cremina tiene c.actuar
-// y el inventario). No se meten al plan Pro: otro cliente Pro no las hereda.
+// Fuera del plan de fábrica, no del repo: v.margen, v.recetas, v.meseros
+// (el detalle viejo), v.semana (el ranking nuevo), inventario y sus tres
+// pantallas, g.precio, equipo y las suyas, c.actuar, c.vistazo,
+// c.comensales, c.rentabilidad.
+// Cada una se prende por restaurante con `extras` y se apaga con `ocultos`.
+// No se meten al plan Pro: otro cliente Pro no las hereda. Cremina prende
+// c.actuar y v.semana, y apaga inventario, meseros viejo, comensales y
+// rentabilidad. Eso vive en la migración, no aquí.
 
 let plan = null, extras = [], ocultos = [];
 

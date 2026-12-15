@@ -396,251 +396,326 @@ function bloqueCanal(c, modoLbl) {
   </div>`;
 }
 
+
+function metaCostoPct() {
+  const c = num(store.state.config && store.state.config.costoVarPct);
+  return c > 0 ? c : 35;
+}
+
+function estadoCosto(pct, meta, hayVenta) {
+  if (!hayVenta) return {
+    clase: "estado-vacio", titulo: "Falta la venta", pct: "—",
+    detalle: "Sin cortes de esta semana no se puede decir si el gasto va bien.",
+    hacer: "Carga el corte del día. El gasto en insumos ya está, la venta no.",
+  };
+  const redondo = Math.round(pct);
+  const metaR = Math.round(meta);
+  if (pct <= meta) return {
+    clase: "estado-bien", titulo: "Dentro de la meta", pct: redondo + "%",
+    detalle: `Va en ${redondo}%. La meta es ${metaR}%. La venta es con IVA.`,
+    hacer: "Sigue capturando los tickets de hoy para que este número no se atrase.",
+  };
+  return {
+    clase: "estado-mal", titulo: "Arriba de la meta", pct: redondo + "%",
+    detalle: `Va en ${redondo}%. La meta es ${metaR}%. La venta es con IVA.`,
+    hacer: "El gasto se está comiendo la venta. Revisa lo que subió de precio y frena lo que no sea urgente.",
+  };
+}
+
+function flecha(delta, { puntos = false, invertida = false } = {}) {
+  if (delta == null || !isFinite(delta)) return `<span class="sub">sin comparación</span>`;
+  const n = puntos ? Math.round(delta) : Math.round(delta * 100);
+  if (Math.abs(n) < 1) return `<span class="sub">igual</span>`;
+  const sube = n > 0;
+  const mal = invertida ? sube : !sube;
+  const verbo = sube ? "subió" : "bajó";
+  const unidad = puntos ? (Math.abs(n) === 1 ? "punto" : "puntos") : "por ciento";
+  return `<span class="${mal ? "tend-baja" : "tend-sube"}" aria-label="${verbo} ${Math.abs(n)} ${unidad}">${sube ? "▲" : "▼"} ${Math.abs(n)}${puntos ? " pts" : "%"}</span>`;
+}
+
+function diasDeSemana(lun) {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const d = Math.floor((hoy - lun) / 86400000) + 1;
+  return Math.max(1, Math.min(7, d));
+}
+
+// Últimas 8 semanas, de la más vieja a la de hoy. La semana en curso compara
+// contra los MISMOS días de la anterior; una semana cerrada, contra la cerrada.
+function serieOcho() {
+  const lun0 = lunesDeInicio(new Date());
+  const dias = diasDeSemana(lun0);
+  const out = [];
+  for (let i = 7; i >= 0; i--) {
+    const lun = new Date(lun0); lun.setDate(lun0.getDate() - i * 7);
+    const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
+    const desde = isoDe(lun), hasta = isoDe(dom);
+    const full = agregarRango(desde, hasta);
+    const parcial = store.semanaParcial(lun, i === 0 ? dias : 7);
+    out.push({
+      desde, hasta, lun, esActual: i === 0, dias: i === 0 ? dias : 7,
+      ingreso: full.ingreso, gastoVar: full.gastoVar,
+      pct: full.ingreso > 0 ? full.gastoVar / full.ingreso * 100 : null,
+      pIngreso: parcial.venta, pGasto: parcial.gastoVar,
+      pPct: parcial.venta > 0 ? parcial.gastoVar / parcial.venta * 100 : null,
+    });
+  }
+  for (let i = 0; i < out.length; i++) {
+    const s = out[i];
+    const prev = out[i - 1];
+    if (s.esActual) {
+      const ant = store.semanaParcial(new Date(s.lun.getTime() - 7 * 86400000), s.dias);
+      s.dVenta = ant.venta > 0 ? (s.pIngreso - ant.venta) / ant.venta : null;
+      s.dPct = ant.venta > 0 && s.pPct != null ? s.pPct - (ant.gastoVar / ant.venta * 100) : null;
+    } else if (prev && prev.ingreso > 0) {
+      s.dVenta = (s.ingreso - prev.ingreso) / prev.ingreso;
+      s.dPct = s.pct != null && prev.pct != null ? s.pct - prev.pct : null;
+    } else {
+      s.dVenta = null; s.dPct = null;
+    }
+  }
+  return out;
+}
+
+function alzasRecientes() {
+  const limite = isoDe(new Date(Date.now() - 60 * 86400000));
+  return store.preciosPorInsumo()
+    .filter((i) => i.tipo === "costo de venta" && i.veces >= 2 && i.variacion >= 0.08)
+    .filter((i) => {
+      const f = i.registros && i.registros[0] && i.registros[0].fecha;
+      return f && f >= limite;
+    })
+    .sort((a, b) => b.variacion - a.variacion)
+    .slice(0, 5);
+}
+
+function filasProducto(rows) {
+  const base = rows.filter((p) =>
+    !ES_CORTESIA.test(p.producto || "") && !ES_CORTESIA.test(p.categoria || "") && !esCategoriaNombre(p.producto));
+  const diarios = base.filter((p) => p.fecha);
+  const fuente = diarios.length ? diarios : base.filter((p) => !p.fecha);
+  const agg = new Map();
+  for (const p of fuente) {
+    if (CAT_BEBIDA.has(p.categoria)) continue;
+    const k = p.producto || "—";
+    const a = agg.get(k) || { producto: k, u: 0, venta: 0 };
+    a.u += num(p.cantidad); a.venta += num(p.venta);
+    agg.set(k, a);
+  }
+  return [...agg.values()].filter((x) => x.u > 0).sort((a, b) => b.u - a.u).slice(0, 5);
+}
+
+function productosDeSemana(desde, hasta) {
+  return (store.state.productos || []).filter((p) => {
+    if (p.fecha) return p.fecha >= desde && p.fecha <= hasta;
+    return false;
+  });
+}
+function agregadoSemanal(desde, hasta) {
+  return (store.state.productos || []).filter((p) =>
+    !p.fecha && p.desde && p.desde >= desde && (p.hasta || p.desde) <= hasta);
+}
+
+// La semana en curso usa filas diarias (fecha puesta). Si todavía no hay,
+// el agregado viejo de esa semana (fecha vacía). Si tampoco, la última
+// semana que sí tenga, marcada como atrasada para no decidir con datos viejos
+// creyendo que son de hoy.
+function platillosDeLaSemana(desde, hasta) {
+  const diarios = productosDeSemana(desde, hasta);
+  const propios = diarios.length ? filasProducto(diarios) : filasProducto(agregadoSemanal(desde, hasta));
+  if (propios.length) return { filas: propios, desde, hasta, viejo: false };
+  const lun0 = lunesDeInicio(parseFecha(desde));
+  for (let i = 1; i <= 8; i++) {
+    const lun = new Date(lun0); lun.setDate(lun0.getDate() - i * 7);
+    const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
+    const d = isoDe(lun), h = isoDe(dom);
+    const dias = productosDeSemana(d, h);
+    const filas = dias.length ? filasProducto(dias) : filasProducto(agregadoSemanal(d, h));
+    if (filas.length) return { filas, desde: d, hasta: h, viejo: true };
+  }
+  return { filas: [], desde, hasta, viejo: false };
+}
+
+function avisosParaActuar() {
+  const semanas = store.ventasSemanas(14);
+  const wk = semanas[0], prevWk = semanas[1] || null;
+  const cWk = wk.venta > 0 ? (wk.gastoVar ?? wk.gasto) / wk.venta * 100 : 0;
+  const metaWk = store.metaDeSemana(wk.desde);
+  const gfSem = store.gastoFijoMensual() / 30 * 7;
+  const contrib = 1 - (num(store.state.config.costoVarPct) || 26) / 100;
+  const beDia = contrib > 0.02 ? (gfSem / contrib) / 7 : 0;
+  const diasWk = Math.min(7, Math.max(1, Math.floor((new Date() - wk.lunes) / 86400000) + 1));
+  const ventaDiaAct = wk.venta > 0 ? wk.venta / diasWk : 0;
+  const tp = topProductos(), ins = insumosDestacados(), cd = movimientosProductos();
+  const acc = [];
+  if (metaWk > 0 && wk.gastoVar > metaWk) acc.push(`${M.alerta}Te pasaste de tu meta de compras por <b>${money(wk.gastoVar - metaWk)}</b>. Frena pedidos que no sean urgentes.`);
+  const pred = store.prediccionCompras();
+  if (pred.pendientes.length) {
+    const nombres = pred.pendientes.slice(0, 3).map((x) => esc(x.nombre)).join(", ");
+    acc.push(pred.seValePasar
+      ? `${M.compra}Vas en <b>${money(pred.gastoSemana)}</b> de tu meta <b>${money(pred.meta)}</b>, pero según tu ritmo aún te falta pedir <b>${nombres}</b> (~${money(pred.costoPendiente)}). Ojo, te pasarías del presupuesto.`
+      : `${M.compra}Según tu ritmo de compras, aún te falta pedir <b>${nombres}</b> (~${money(pred.costoPendiente)}).`);
+  }
+  if (wk.venta > 0 && cWk > 45) acc.push(`${M.alerta}Tu costo de insumos va en <b>${Math.round(cWk)}%</b> (sano ≤35%). Sube precio, ajusta porciones o baja mermas.`);
+  const antLun = new Date(wk.lunes); antLun.setDate(antLun.getDate() - 7);
+  const antPar = store.semanaParcial(antLun, diasWk);
+  const estePar = store.semanaParcial(wk.lunes, diasWk);
+  if (antPar.venta > 0 && (estePar.venta - antPar.venta) / antPar.venta <= -0.12)
+    acc.push(`${M.baja}La venta bajó <b>${Math.round(Math.abs((estePar.venta - antPar.venta) / antPar.venta * 100))}%</b> contra los mismos ${diasWk} días de la semana pasada. Activa una promo o busca a tus clientes frecuentes.`);
+  if (cd && cd.caidas.length) { const c = cd.caidas[0]; acc.push(`${M.baja}<b>${esc(c.nombre)}</b> se vendía bien y cayó <b>${Math.round(Math.abs(c.drop) * 100)}%</b> (${Math.round(c.prev)}→${Math.round(c.cur)}). ¿Se agotó, subió de precio o hay que promocionarlo?`); }
+  if (cd && cd.subidas.length) { const s = cd.subidas[0]; acc.push(`${M.sube}<b>${esc(s.nombre)}</b> subió <b>${Math.round(s.rise * 100)}%</b> en ventas (${Math.round(s.prev)}→${Math.round(s.cur)}). ¡Ojo del bueno! Dale más salida mientras está caliente.`); }
+  if (ins && ins.masSubio) acc.push(`${M.precio}<b>${esc(ins.masSubio.nombre)}</b> subió <b>${money(ins.masSubio.cambio)}</b> por ${esc(ins.masSubio.unidad || "unidad")}. Renegocia con tu proveedor o ajústalo en el menú.`);
+  if (tp && (tp.topFood || tp.topBebida)) { const names = [tp.topFood && tp.topFood.producto, tp.topBebida && tp.topBebida.producto].filter(Boolean).map(esc).join(" y "); acc.push(`${M.sube}Empuja <b>${names}</b>: es lo que más vendes. Recomiéndalo u ofrécelo en combo.`); }
+  if (wk.venta > 0 && beDia > 0 && ventaDiaAct > 0 && ventaDiaAct < beDia) acc.push(`${M.meta}Necesitas vender <b>${money(beDia)}/día</b> para no perder; vas en <b>${money(ventaDiaAct)}/día</b>. Enfócate en subir el ticket promedio.`);
+  if (!acc.length) acc.push(`${M.bien}Vas en rango sano. Mantén el ritmo y registra tus cortes cada día.`);
+  return acc.slice(0, 3);
+}
+
+function bloqueComensales(desde, hasta) {
+  const rPrev = { desde: isoDe(new Date(parseFecha(desde).getTime() - 7 * 86400000)), hasta: isoDe(new Date(parseFecha(hasta).getTime() - 7 * 86400000)) };
+  const km = metricasKpi(desde, hasta);
+  const kmPrev = metricasKpi(rPrev.desde, rPrev.hasta);
+  if (!(km.comensales > 0 || km.cuentas > 0)) return "";
+  return `<div class="card">
+    <h2 style="margin-bottom:4px">Comensales y ticket promedio</h2>
+    <div class="row-stats">
+      <div class="stat"><div class="n">${km.comensales || "—"}</div><div class="l">Comensales${trendKpi(km.comensales, kmPrev.comensales)}</div></div>
+      <div class="stat"><div class="n">${km.tPersona > 0 ? money(km.tPersona) : "—"}</div><div class="l">Por persona${trendKpi(km.tPersona, kmPrev.tPersona)}</div></div>
+      <div class="stat"><div class="n">${km.tCuenta > 0 ? money(km.tCuenta) : "—"}</div><div class="l">Por cuenta${trendKpi(km.tCuenta, kmPrev.tCuenta)}</div></div>
+    </div>
+    ${bloqueCanal(canalDatos, "de la semana")}
+  </div>`;
+}
+
+function bloqueRentabilidad(desde, hasta) {
+  const spa = store.sumaPor(store.lineasVariablesEnRango(desde, hasta), "area");
+  const gastoArea = { cocina: spa.cocina || 0, barra: spa.barra || 0 };
+  const ingArea = { cocina: 0, barra: 0 };
+  for (const p of store.state.productos || []) {
+    if (!ventaEnRango(p, desde, hasta)) continue;
+    if (ES_CORTESIA.test(p.producto || "") || ES_CORTESIA.test(p.categoria || "")) continue;
+    const a = areaDeCategoria(p.categoria);
+    if (a) ingArea[a] += num(p.venta);
+  }
+  if (!ingArea.cocina && !ingArea.barra) {
+    for (const v of store.state.variantes || []) {
+      if (!ventaEnRango(v, desde, hasta)) continue;
+      if (ES_CORTESIA.test(v.producto || "") || ES_CORTESIA.test(v.opcion || "")) continue;
+      ingArea[areaDeProductoNombre(v.producto)] += num(v.venta);
+    }
+  }
+  const fila = (nom, ing, gas) => {
+    const margen = ing > 0 ? Math.round((ing - gas) / ing * 100) : null;
+    const mcol = margen == null ? "var(--gris)" : margen >= 60 ? "var(--verde)" : margen >= 40 ? "var(--amarillo)" : "var(--rojo)";
+    return `<div class="kv"><span class="k">${nom}</span><span class="v" style="color:${mcol}">${margen == null ? "sin ingreso" : "deja " + margen + "%"}</span></div>`;
+  };
+  return `<div class="card">
+    <h2>Rentabilidad por área</h2>
+    <p class="sub" style="margin-top:-6px">¿Te deja más la cocina o la barra?</p>
+    ${(ingArea.cocina || gastoArea.cocina) ? fila("Cocina", ingArea.cocina, gastoArea.cocina) : ""}
+    ${(ingArea.barra || gastoArea.barra) ? fila("Barra", ingArea.barra, gastoArea.barra) : ""}
+    ${!(ingArea.cocina || ingArea.barra || gastoArea.cocina || gastoArea.barra) ? `<p class="sub">Sin datos por área esta semana.</p>` : ""}
+  </div>`;
+}
+
+// Inicio responde una sola pregunta: ¿qué hago con esta semana?
+// El orden es fijo. Comensales y rentabilidad solo aparecen si el
+// restaurante las tiene prendidas (plan / extras / ocultos).
 function renderOwner(el) {
-  let modo = "semana";
-  try { const m = localStorage.getItem("platify.inicio.modo"); if (m === "dia" || m === "semana" || m === "mes" || m === "año") modo = m; } catch (_) { /* sin storage */ }
-  let off = 0;    // 0 = periodo actual
-  let orden = cargarOrden();
-  let acomodando = false;
   const unsub = store.subscribe(pintar);
   pintar();
 
   function pintar() {
     if (!store.state.listo) { el.innerHTML = `<div class="vacio">Cargando…</div>`; return; }
-    const r = rangoPeriodo(modo, off);
-    const hoyISO = store.hoyISO();
-    const finReal = (r.esActual && r.hasta > hoyISO) ? hoyISO : r.hasta;
-    pedirCanal(r.desde, finReal, pintar);   // en diferido; repinta cuando llega
-    const modoLbl = modo === "dia" ? "del día" : modo === "semana" ? "de la semana" : modo === "mes" ? "del mes" : "del año";
+    const lun = lunesDeInicio(new Date());
+    const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
+    const desde = isoDe(lun), hasta = isoDe(dom);
+    const hoy = store.hoyISO();
+    const finReal = hasta > hoy ? hoy : hasta;
+    if (plan.ve("c.comensales")) pedirCanal(desde, finReal, pintar);
 
-    // ── Agregados del periodo elegido ──
-    const per = agregarRango(r.desde, r.hasta);
-    const ingreso = per.ingreso, gasto = per.gasto, gastoVar = per.gastoVar;
-    const foodCost = ingreso > 0 ? gastoVar / ingreso * 100 : 0;
-    const dias = Math.max(1, Math.round((parseFecha(finReal) - parseFecha(r.desde)) / 86400000) + 1);
-    const fijos = store.gastoFijoMensual() / 30 * dias;
-    const utilidad = ingreso - gasto - fijos;
-    const sinDatos = ingreso === 0 && gasto === 0;
-    const colU = sinDatos ? "var(--gris)" : utilidad > 0 ? "var(--verde)" : utilidad < 0 ? "var(--rojo)" : "var(--tinta)";
-    const verdicto = sinDatos ? "Sin datos en este periodo" : utilidad > 0 ? "Vas ganando" : utilidad < 0 ? "Vas perdiendo" : "Vas a mano";
-    const costoCol = foodCost <= 35 ? "var(--verde)" : foodCost <= 45 ? "var(--amarillo)" : "var(--rojo)";
+    const per = agregarRango(desde, finReal);
+    const meta = metaCostoPct();
+    const pct = per.ingreso > 0 ? per.gastoVar / per.ingreso * 100 : null;
+    const est = estadoCosto(pct || 0, meta, per.ingreso > 0);
+    const serie = serieOcho();
+    const actual = serie[serie.length - 1];
+    const alzas = alzasRecientes();
+    const plat = platillosDeLaSemana(desde, hasta);
+    const dias = diasDeSemana(lun);
 
-    // ── Comensales y ticket promedio del periodo SELECCIONADO, con tendencia vs el anterior ──
-    const rPrev = rangoPeriodo(modo, off + 1);
-    const km = metricasKpi(r.desde, r.hasta, modo === "dia");     // en "día" solo cuenta registros de un día
-    const kmPrev = metricasKpi(rPrev.desde, rPrev.hasta, modo === "dia");
-    const hayKpi = km.comensales > 0 || km.cuentas > 0;
-
-    // ── Gasto por área (todas las líneas): cocina / barra / otro (piso+limpieza+otro) ──
-    // Rentabilidad por área se mide con costo de venta, igual que el food
-    // cost: el ingreso de cocina se compara contra lo que la cocina METIÓ
-    // al plato, no contra su jabón y su gas.
-    const spa = store.sumaPor(store.lineasVariablesEnRango(r.desde, r.hasta), "area");
-    const gastoArea = { cocina: spa.cocina || 0, barra: spa.barra || 0, otro: (spa.piso || 0) + (spa.limpieza || 0) + (spa.otro || 0) };
-
-    // ── Rentabilidad por área: ingreso (categorías de venta) vs insumo (líneas costo de venta) ──
-    const ingArea = { cocina: 0, barra: 0 };
-    for (const p of store.state.productos || []) {
-      if (!ventaEnRango(p, r.desde, r.hasta)) continue;
-      if (ES_CORTESIA.test(p.producto || "") || ES_CORTESIA.test(p.categoria || "")) continue;
-      const a = areaDeCategoria(p.categoria);
-      if (a) ingArea[a] += num(p.venta);
-    }
-    // Si productos_venta no dio ingreso (Cremina sube reportes de "producto y variante",
-    // que van a variantes_venta SIN categoría), calcula el ingreso desde variantes,
-    // clasificando cocina/barra por el NOMBRE del producto.
-    if (!ingArea.cocina && !ingArea.barra) {
-      for (const v of store.state.variantes || []) {
-        if (!ventaEnRango(v, r.desde, r.hasta)) continue;
-        if (ES_CORTESIA.test(v.producto || "") || ES_CORTESIA.test(v.opcion || "")) continue;
-        ingArea[areaDeProductoNombre(v.producto)] += num(v.venta);
-      }
-    }
-    const maxRent = Math.max(1, ingArea.cocina, ingArea.barra, gastoArea.cocina, gastoArea.barra);
-    const bloqueArea = (nom, ing, gas) => {
-      const margen = ing > 0 ? Math.round((ing - gas) / ing * 100) : null;
-      const mcol = margen == null ? "var(--gris)" : margen >= 60 ? "var(--verde)" : margen >= 40 ? "var(--amarillo)" : "var(--rojo)";
-      return `<div style="margin-bottom:14px">
-        <div style="display:flex;justify-content:space-between;align-items:baseline"><b>${nom}</b>
-          <span style="font-size:12px;font-weight:700;color:${mcol}">${margen == null ? "sin ingreso" : "deja " + margen + "%"}</span></div>
-        <div class="barra-row" style="margin-top:5px"><span class="etq" style="width:58px;font-size:11px">Ingreso</span>
-          <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * ing / maxRent)}%;background:var(--verde-claro)"></span></span>
-          <span class="val" style="width:78px">${kmoney(ing)}</span></div>
-        <div class="barra-row"><span class="etq" style="width:58px;font-size:11px">Gasto</span>
-          <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * gas / maxRent)}%;background:var(--naranja)"></span></span>
-          <span class="val" style="width:78px">${kmoney(gas)}</span></div>
+    const semanasHtml = [...serie].reverse().map((s) => {
+      const venta = s.esActual ? s.pIngreso : s.ingreso;
+      const costo = s.esActual ? s.pPct : s.pct;
+      return `<div class="semana-fila">
+        <span>${esc(store.fechaDMA(s.lun).slice(0, 5))}${s.esActual ? `<span class="sub" style="display:block">en curso</span>` : ""}</span>
+        <span>${kmoney(venta)} ${flecha(s.dVenta)}</span>
+        <span style="text-align:right">${costo == null ? "—" : Math.round(costo) + "%"} ${flecha(s.dPct, { puntos: true, invertida: true })}</span>
       </div>`;
-    };
-    const hayArea = ingArea.cocina || ingArea.barra || gastoArea.cocina || gastoArea.barra;
+    }).join("");
 
-    // ── Tendencia: N periodos hacia atrás terminando en el seleccionado ──
-    const N = modo === "dia" ? 10 : modo === "año" ? 3 : modo === "mes" ? 6 : 8;
-    const serie = [];
-    for (let i = N - 1; i >= 0; i--) { const rr = rangoPeriodo(modo, off + i); serie.push({ etq: rr.corta, ...agregarRango(rr.desde, rr.hasta) }); }
-    const maxSerie = Math.max(1, ...serie.map((s) => s.ingreso));
-
-    // ── Snapshot de la SEMANA ACTUAL para "Para actuar" y "De un vistazo" (siempre ahora) ──
-    const semanas = store.ventasSemanas(14);
-    const wk = semanas[0], prevWk = semanas[1] || null;
-    const cWk = wk.venta > 0 ? (wk.gastoVar ?? wk.gasto) / wk.venta * 100 : 0;
-    const metaWk = store.metaDeSemana(wk.desde);
-    const pctMeta = metaWk > 0 ? Math.min(100, 100 * wk.gastoVar / metaWk) : 0;
-    const cMeta = pctMeta >= 100 ? "var(--rojo)" : pctMeta >= 85 ? "var(--amarillo)" : "var(--verde)";
-    const gfSem = store.gastoFijoMensual() / 30 * 7;
-    const contrib = 1 - (num(store.state.config.costoVarPct) || 26) / 100;
-    const beDia = contrib > 0.02 ? (gfSem / contrib) / 7 : 0;
-    const diasWk = Math.min(7, Math.max(1, Math.floor((new Date() - wk.lunes) / 86400000) + 1));
-    const ventaDiaAct = wk.venta > 0 ? wk.venta / diasWk : 0;
-    const tp = topProductos(), ins = insumosDestacados(), cd = movimientosProductos(), pulso = store.pulsoDiario();
-
-    const acc = [];
-    if (metaWk > 0 && wk.gastoVar > metaWk) acc.push(`${M.alerta}Te pasaste de tu meta de compras por <b>${money(wk.gastoVar - metaWk)}</b>. Frena pedidos que no sean urgentes.`);
-    const pred = store.prediccionCompras();
-    if (pred.pendientes.length) {
-      const nombres = pred.pendientes.slice(0, 3).map((x) => esc(x.nombre)).join(", ");
-      acc.push(pred.seValePasar
-        ? `${M.compra}Vas en <b>${money(pred.gastoSemana)}</b> de tu meta <b>${money(pred.meta)}</b>, pero según tu ritmo aún te falta pedir <b>${nombres}</b> (~${money(pred.costoPendiente)}). Ojo, te pasarías del presupuesto.`
-        : `${M.compra}Según tu ritmo de compras, aún te falta pedir <b>${nombres}</b> (~${money(pred.costoPendiente)}).`);
-    }
-    if (wk.venta > 0 && cWk > 45) acc.push(`${M.alerta}Tu costo de insumos va en <b>${Math.round(cWk)}%</b> (sano ≤35%). Sube precio, ajusta porciones o baja mermas.`);
-    if (prevWk && prevWk.venta > 0 && ((wk.venta - prevWk.venta) / prevWk.venta * 100) <= -12)
-      acc.push(`${M.baja}La venta bajó <b>${Math.round(Math.abs((wk.venta - prevWk.venta) / prevWk.venta * 100))}%</b> vs. la semana pasada. Activa una promo o busca a tus clientes frecuentes.`);
-    if (cd && cd.caidas.length) { const c = cd.caidas[0]; acc.push(`${M.baja}<b>${esc(c.nombre)}</b> se vendía bien y cayó <b>${Math.round(Math.abs(c.drop) * 100)}%</b> (${Math.round(c.prev)}→${Math.round(c.cur)}). ¿Se agotó, subió de precio o hay que promocionarlo?`); }
-    if (cd && cd.subidas.length) { const s = cd.subidas[0]; acc.push(`${M.sube}<b>${esc(s.nombre)}</b> subió <b>${Math.round(s.rise * 100)}%</b> en ventas (${Math.round(s.prev)}→${Math.round(s.cur)}). ¡Ojo del bueno! Dale más salida mientras está caliente.`); }
-    if (ins && ins.masSubio) acc.push(`${M.precio}<b>${esc(ins.masSubio.nombre)}</b> subió <b>${money(ins.masSubio.cambio)}</b> por ${esc(ins.masSubio.unidad || "unidad")}. Renegocia con tu proveedor o ajústalo en el menú.`);
-    if (tp && (tp.topFood || tp.topBebida)) { const names = [tp.topFood && tp.topFood.producto, tp.topBebida && tp.topBebida.producto].filter(Boolean).map(esc).join(" y "); acc.push(`${M.sube}Empuja <b>${names}</b>: es lo que más vendes. Recomiéndalo u ofrécelo en combo.`); }
-    if (wk.venta > 0 && beDia > 0 && ventaDiaAct > 0 && ventaDiaAct < beDia) acc.push(`${M.meta}Necesitas vender <b>${money(beDia)}/día</b> para no perder; vas en <b>${money(ventaDiaAct)}/día</b>. Enfócate en subir el ticket promedio.`);
-    if (!acc.length) acc.push(`${M.bien}Vas en rango sano. Mantén el ritmo y registra tus cortes cada día.`);
-    const accTop = acc.slice(0, 3);
-
-    const seg = (k, t) => `<button data-modo="${k}"${modo === k ? ' class="act"' : ""}>${t}</button>`;
-    const esSemActual = modo === "semana" && off === 0;
-
-    // ── Cada tarjeta por separado, para poder reordenarlas ──
-    const cards = {};
-    cards.utilidad = `<div class="card" style="text-align:center;padding:18px 16px">
-        <div class="sub" style="text-transform:uppercase;letter-spacing:.09em;font-size:10.5px">Utilidad ${modoLbl}${info.icono("utilidad")}</div>
-        <div style="font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:${colU}">${sinDatos ? "—" : money(utilidad)}</div>
-        <div style="font-weight:700;color:${colU}">${verdicto}${r.esActual && !sinDatos ? " (en curso)" : ""}</div>
-        <div class="row-stats" style="margin-top:14px">
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px);color:var(--verde-claro)">${kmoney(ingreso)}</div><div class="l">Ingreso</div></div>
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px)">${kmoney(gasto)}</div><div class="l">Gasto</div></div>
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px)">${kmoney(gastoVar)}</div><div class="l">Gasto variable</div></div>
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(14px,4.4vw,19px);color:${costoCol}">${ingreso > 0 ? Math.round(foodCost) + "%" : "—"}</div><div class="l">Food cost${info.icono("costoInsumos")}</div></div>
-        </div>
-        <div class="sub" style="margin-top:8px;font-size:11.5px">Food cost = gasto variable ÷ ingreso. El gasto operativo no entra.</div>
-        ${per.sinDesglose > 0 ? `<div class="sub" style="margin-top:6px;font-size:11.5px;color:var(--amarillo,var(--warning-700))">
-          ${M.alerta}${per.sinDesglose} ticket(s) por ${money(per.montoSinDesglose)} se guardaron sin desglose de líneas.
-          Sin líneas no se puede saber qué parte era insumo, así que cuentan completos como variable y
-          <b>el food cost sale más alto de lo real</b>. Ábrelos en Insumos → Tickets y desglósalos.</div>` : ""}
-        ${gfSem === 0 ? `<div class="sub" style="margin-top:8px;font-size:12px">${M.meta}Registra tus gastos fijos (Gastos → Fijos) para la utilidad real.</div>` : ""}
+    const preciosHtml = alzas.length ? alzas.map((i) => {
+      const f = i.registros && i.registros[0] && i.registros[0].fecha;
+      return `<div class="precio-fila">
+        <span><b>${esc(i.nombre)}</b><span class="sub" style="display:block">${f ? store.fechaDMA(f) : ""} · ${esc(i.unidad || "unidad")}</span></span>
+        <span class="tend-baja" aria-label="subió ${Math.round(i.variacion * 100)} por ciento">▲ ${Math.round(i.variacion * 100)}% · ${money(i.precioActual)}</span>
       </div>`;
+    }).join("") : `<p class="sub" style="margin:0">Ningún insumo de costo de venta subió 8% o más en las últimas compras.</p>`;
 
-    cards.comensales = hayKpi ? `<div class="card">
-        <h2 style="margin-bottom:4px">Comensales y ticket promedio${info.iconoTip({ t: "Comensales y ticket promedio", q: "Cuánta gente atendiste " + modoLbl + " y cuánto gastó en promedio.", c: "Comensales y mesas salen del encabezado de tu reporte. Por persona = venta ÷ comensales. Por cuenta = venta ÷ mesas atendidas.", d: "Cambia Día/Semana/Mes/Año arriba para ver cada periodo. La flecha compara contra el periodo anterior (" + rPrev.etiqueta + ")." })}</h2>
-        <p class="sub" style="margin:0 0 10px">${modoLbl.charAt(0).toUpperCase() + modoLbl.slice(1)} · flecha vs ${esc(rPrev.etiqueta)}.</p>
-        <div class="row-stats">
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${km.comensales || "—"}</div><div class="l">Comensales${trendKpi(km.comensales, kmPrev.comensales)}</div></div>
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${km.tPersona > 0 ? money(km.tPersona) : "—"}</div><div class="l">Por persona${trendKpi(km.tPersona, kmPrev.tPersona)}</div></div>
-          <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${km.tCuenta > 0 ? money(km.tCuenta) : "—"}</div><div class="l">Por cuenta${trendKpi(km.tCuenta, kmPrev.tCuenta)}</div></div>
-        </div>
-        ${bloqueCanal(canalDatos, modoLbl)}
-      </div>` : "";
+    const platillosHtml = plat.filas.length ? `
+      ${plat.viejo ? `<div class="aviso-box">Estos platillos son de la semana del ${esc(store.fechaDMA(plat.desde))}, no de esta. La venta por platillo de la semana todavía no está.</div>` : ""}
+      ${plat.filas.map((p, i) => `<div class="platillo-fila"><span><b>${i + 1}. ${esc(p.producto)}</b></span><span>${Math.round(p.u)} · ${kmoney(p.venta)}</span></div>`).join("")}
+    ` : `<p class="sub" style="margin:0">Todavía no hay platillos de esta semana. Cuando entre el reporte del día, aquí ves qué empujar.</p>`;
 
-    cards.rentabilidad = `<div class="card">
-        <h2 style="margin-bottom:4px">Rentabilidad por área${info.iconoTip({ t: "Rentabilidad por área", q: "Cuánto entra (ventas) vs cuánto gastas, en cocina y barra.", c: "Ingreso = ventas del área (Cocina: desayunos, comida, entradas, postres · Barra: café, bebidas, mimosas, refrescos). Gasto = SOLO el costo de venta de esa área — los insumos que entran al plato o al vaso. La limpieza, el gas y los desechables NO cuentan aquí, aunque se hayan comprado para la cocina. Deja% = (ingreso − gasto) / ingreso.", d: "El ingreso sale de tus reportes de venta; el gasto, de tus tickets. Necesita que tus tickets tengan el ÁREA marcada." })}</h2>
-        <p class="sub" style="margin:0 0 10px">¿Te deja más la cocina o la barra?</p>
-        ${hayArea ? `${(ingArea.cocina || gastoArea.cocina) ? bloqueArea("Cocina", ingArea.cocina, gastoArea.cocina) : ""}${(ingArea.barra || gastoArea.barra) ? bloqueArea("Barra", ingArea.barra, gastoArea.barra) : ""}`
-          : `<div class="sub">Sin datos por área en este periodo. Necesitas ventas cargadas y tickets con su área marcada.</div>`}
-      </div>`;
-
-    cards.tendencia = `<div class="card">
-        <h2 style="margin-bottom:8px">Tendencia · ingreso ${modo === "dia" ? "por día" : modo === "año" ? "por año" : modo === "mes" ? "por mes" : "por semana"}${info.icono("tendencia")}</h2>
-        ${serie.map((s) => { const c = s.ingreso > 0 ? s.gastoVar / s.ingreso * 100 : 0;
-          return `<div class="barra-row"><span class="etq" style="width:84px;font-size:12px">${s.etq}</span>
-            <span class="barra-track"><span class="barra-fill" style="width:${Math.max(3, 100 * s.ingreso / maxSerie)}%;background:var(--verde-claro);opacity:${opac(s.ingreso, maxSerie)}"></span></span>
-            <span class="val" style="width:120px">${kmoney(s.ingreso)} · <span style="color:${c <= 35 ? "var(--verde)" : c <= 45 ? "var(--amarillo)" : "var(--rojo)"}">${s.ingreso > 0 ? Math.round(c) + "%" : "—"}</span></span></div>`; }).join("")}
-        <div class="leyenda"><span><i style="background:var(--verde-claro)"></i>Ingreso</span><span>% = costo insumos</span></div>
-      </div>`;
-
-    cards.actuar = `<div class="slab">
-        <h2 style="margin-bottom:9px">Para actuar</h2>
-        ${accTop.map((a, i) => `<div style="font-size:13.5px;padding:9px 0;line-height:1.45${i < accTop.length - 1 ? ";border-bottom:1px solid rgba(14,58,57,.13)" : ""}">${a}</div>`).join("")}
-      </div>`;
-
-    cards.vistazo = esSemActual ? cardVistazo(tp, ins, cd, pulso) : "";
-
-    cards.meta = esSemActual ? `<div class="card">
-        <h2 style="margin-bottom:8px">Meta de compras (semana)${info.icono("metaCompras")}</h2>
-        <div class="barra-track" style="height:12px"><span class="barra-fill" style="width:${pctMeta}%;background:${cMeta}"></span></div>
-        <div class="sub" style="margin-top:6px">${metaWk > 0 ? `Llevas ${money(wk.gastoVar)} de ${money(metaWk)} · ${Math.round(pctMeta)}% usado` : "Aún sin meta. Defínela aquí o en Gastos → Meta."}</div>
-        <div class="fila" style="margin-top:10px;gap:8px">
-          <input id="meta" type="number" step="any" inputmode="decimal" value="${metaWk || ""}" placeholder="Meta semanal (MXN)" style="flex:1" />
-          <button class="btn sec" id="guardarMeta" style="flex:none;width:auto">Guardar</button>
-        </div>
-        <div id="okMeta"></div>
-      </div>` : "";
-
-    const visibles = orden.filter((k) => cards[k]);   // solo tarjetas con contenido, en el orden guardado
-    // En modo acomodar, cada tarjeta se queda visible con ▲▼ en su esquina y borde punteado.
-    const wrapAcom = (html, k, i) => `<div style="position:relative;outline:2px dashed var(--naranja);outline-offset:-3px;border-radius:16px">
-        <div style="position:absolute;top:7px;right:7px;display:flex;gap:5px;z-index:3">
-          <button class="btn sec chico" data-mv="up" data-k="${k}"${i === 0 ? " disabled style='opacity:.3'" : ""} aria-label="Subir">${ic("arriba", 15)}</button>
-          <button class="btn sec chico" data-mv="down" data-k="${k}"${i === visibles.length - 1 ? " disabled style='opacity:.3'" : ""} aria-label="Bajar">${ic("abajo", 15)}</button>
-        </div>${html}</div>`;
-    const cuerpo = acomodando
-      ? visibles.map((k, i) => wrapAcom(cards[k], k, i)).join("")
-      : visibles.map((k) => cards[k]).join("");
+    const actuar = plan.ve("c.actuar") ? `<div class="slab">
+      <h2 style="margin-bottom:9px">Para actuar</h2>
+      ${avisosParaActuar().map((a, i, arr) => `<div style="font-size:13.5px;padding:9px 0;line-height:1.45${i < arr.length - 1 ? ";border-bottom:1px solid rgba(14,58,57,.13)" : ""}">${a}</div>`).join("")}
+    </div>` : "";
 
     el.innerHTML = `
-      <div class="card" style="padding:12px">
-        <div class="segmented" style="font-size:12px">${seg("dia", "Día")}${seg("semana", "Semana")}${seg("mes", "Mes")}${seg("año", "Año")}</div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px">
-          <button class="btn sec chico" id="ant" title="Periodo anterior" aria-label="Periodo anterior"${acomodando ? " disabled style='opacity:.35'" : ""}>${ic("izq", 16)}</button>
-          <div style="flex:1;text-align:center">
-            <div style="font-weight:700;font-size:14px">${esc(r.etiqueta)}</div>
-            <div class="sub" style="font-size:11px">${r.esActual ? "En curso" : ""}</div>
-          </div>
-          <button class="btn sec chico" id="sig" title="Periodo siguiente" aria-label="Periodo siguiente"${(off === 0 || acomodando) ? " disabled style='opacity:.35'" : ""}>${ic("der", 16)}</button>
+      <section class="card" aria-labelledby="sem-tit">
+        <h2 id="sem-tit" style="margin-bottom:2px">Esta semana</h2>
+        <p class="sub" style="margin:0 0 10px">${esc(store.etiquetaSemana(lun))} · ${dias === 1 ? "llevas 1 día" : "llevas " + dias + " días"}</p>
+        <div class="decision-estado ${est.clase}" role="status">
+          <div class="decision-pct">${est.pct}</div>
+          <div><b>${est.titulo}</b><div class="sub">${est.detalle}</div></div>
         </div>
-        <div style="text-align:center;margin-top:10px"><button class="btn sec chico" id="acomodar">${acomodando ? "Listo, así queda" : "Acomodar tarjetas"}</button></div>
-        ${acomodando ? `<div class="sub" style="text-align:center;font-size:11px;margin-top:6px">Mueve cada tarjeta con los cheurones de su esquina</div>` : ""}
-      </div>
-      ${cuerpo}`;
+        <div class="row-stats">
+          <div class="stat"><div class="n">${kmoney(per.ingreso)}</div><div class="l">Venta${info.icono("ventaSemana")}</div></div>
+          <div class="stat"><div class="n">${kmoney(per.gastoVar)}</div><div class="l">Insumos${info.icono("costoInsumos")}</div></div>
+        </div>
+        <p class="sub" style="margin:10px 0 0">Contra los mismos ${dias} día${dias === 1 ? "" : "s"} de la semana pasada: venta ${flecha(actual.dVenta)}, costo ${flecha(actual.dPct, { puntos: true, invertida: true })}.</p>
+        <p style="margin:8px 0 0;font-size:14px"><b>Qué hacer:</b> ${est.hacer}</p>
+        ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:8px">${per.sinDesglose} ticket(s) sin desglose cuentan enteros como insumo, así que el % sale más alto de lo real. Ábrelos en Insumos → Tickets.</p>` : ""}
+      </section>
 
-    el.querySelector("#acomodar").addEventListener("click", () => { acomodando = !acomodando; pintar(); });
+      <section class="card" aria-labelledby="hist-tit">
+        <h2 id="hist-tit">Ocho semanas</h2>
+        <p class="sub" style="margin-top:-6px">Venta y % de costo variable. La flecha es contra la semana previa. En la de hoy, contra los mismos días.</p>
+        <div class="semana-fila mesero-head" style="border-bottom:1px solid var(--divider)">
+          <span>Semana</span><span>Venta</span><span style="text-align:right">Costo</span>
+        </div>
+        ${semanasHtml}
+      </section>
 
-    if (acomodando) {
-      el.querySelectorAll("[data-mv]").forEach((b) => b.addEventListener("click", () => {
-        const key = b.dataset.k, dir = b.dataset.mv;
-        const vis = orden.filter((k) => cards[k]);
-        const i = vis.indexOf(key), j = dir === "up" ? i - 1 : i + 1;
-        if (i < 0 || j < 0 || j >= vis.length) return;
-        [vis[i], vis[j]] = [vis[j], vis[i]];
-        let vi = 0;
-        orden = orden.map((k) => (cards[k] ? vis[vi++] : k));   // conserva la posición de las ocultas
-        guardarOrden(orden);
-        pintar();
-      }));
-      return;   // en modo acomodar no se necesitan los demás listeners
-    }
+      <section class="card" aria-labelledby="precio-tit">
+        <h2 id="precio-tit">Subió de precio</h2>
+        <p class="sub" style="margin-top:-6px">Insumos de costo de venta que subieron 8% o más contra su compra anterior, en los últimos 60 días.</p>
+        ${preciosHtml}
+        <button type="button" class="btn sec" id="ir-precios" style="margin-top:12px">Ver precios</button>
+      </section>
 
-    el.querySelectorAll("[data-modo]").forEach((b) => b.addEventListener("click", () => {
-      modo = b.dataset.modo; off = 0;
-      try { localStorage.setItem("platify.inicio.modo", modo); } catch (_) { /* sin storage */ }
-      pintar();
-    }));
-    el.querySelector("#ant").addEventListener("click", () => { off++; pintar(); });
-    const sig = el.querySelector("#sig");
-    if (sig && off > 0) sig.addEventListener("click", () => { off = Math.max(0, off - 1); pintar(); });
-    const gm = el.querySelector("#guardarMeta");
-    if (gm) gm.addEventListener("click", async () => {
-      const v = num(el.querySelector("#meta").value);
-      try {
-        await store.guardarMetaSemana(wk.desde, v);   // solo esta semana en adelante
-        el.querySelector("#okMeta").innerHTML = `<div class="ok-box" style="margin-top:10px">Meta guardada (solo esta semana en adelante).</div>`;
-      } catch (err) { alert("No pude guardar: " + ((err && err.message) || err)); }
-    });
+      <section class="card" aria-labelledby="plat-tit">
+        <h2 id="plat-tit">Platillos de la semana</h2>
+        <p class="sub" style="margin-top:-6px">Los que más se vendieron. Empuja estos.</p>
+        ${platillosHtml}
+      </section>
+
+      ${actuar}
+      ${plan.ve("c.comensales") ? bloqueComensales(desde, hasta) : ""}
+      ${plan.ve("c.rentabilidad") ? bloqueRentabilidad(desde, hasta) : ""}`;
+
+    const ir = el.querySelector("#ir-precios");
+    if (ir) ir.addEventListener("click", () => { location.hash = "#/insumos?s=precios"; });
   }
 
   return unsub;

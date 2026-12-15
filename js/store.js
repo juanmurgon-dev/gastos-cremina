@@ -237,6 +237,42 @@ export function meserosActivos(hasta, semanas = 8) {
   return [...s];
 }
 
+// Nombres de Parrot que no compiten (gerencia, cuentas compartidas).
+// Vive en config del restaurante, junto al resto de ajustes de meseros.
+export function meserosExcluidos() {
+  const m = state.config && state.config.meseros;
+  const xs = m && m.excluidos;
+  return Array.isArray(xs) ? xs.map((x) => String(x || "").trim()).filter(Boolean) : [];
+}
+
+export async function guardarMeserosExcluidos(nombres) {
+  const prev = (state.config && state.config.meseros) || {};
+  const limpios = [];
+  const vistos = new Set();
+  for (const raw of nombres || []) {
+    const t = String(raw || "").trim().replace(/\s+/g, " ");
+    if (!t) continue;
+    const k = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    limpios.push(t);
+  }
+  await guardarConfig({ meseros: { ...prev, excluidos: limpios } });
+}
+
+// Reporte de usuarios de Parrot: una fila por día y mesero (meseros_dia).
+// No se carga en init(); la pantalla de la semana pide solo ese rango.
+export async function cargarMeserosDia(desde, hasta) {
+  let q = supabase.from("meseros_dia").select(
+    "fecha, mesero, ordenes, venta, orden_promedio, ordenes_canceladas, cancelaciones_monto, transferencias, transferencias_monto, reimpresiones, desc_articulo, desc_articulo_monto, desc_orden, desc_orden_monto, cargos_servicio, cargos_servicio_monto, propina_tarjeta, propina_pay"
+  );
+  if (desde) q = q.gte("fecha", desde);
+  if (hasta) q = q.lte("fecha", hasta);
+  const { data, error } = await q;
+  if (error) return { filas: [], error };
+  return { filas: data || [], error: null };
+}
+
 // Trae las órdenes de UN RANGO, no todas. Antes bajaba la historia
 // completa para enseñar una semana: 2,277 órdenes con su desglose para
 // mostrar 150. Eso es lo que hacía que la pestaña tardara en abrir, y
@@ -1044,12 +1080,15 @@ export async function marcarComprados(selecciones, info = {}) {
   }
 }
 
-// Total de items aún NO comprados en requisiciones abiertas (para el badge de la pestaña).
-export function itemsPendientesRequis() {
+// Cuántas LISTAS de requisición siguen abiertas. El badge de la pestaña
+// cuenta listas, no renglones: una lista de 40 insumos es una sola cosa
+// por cerrar, y el número cabe en el globo (3, no 99+).
+// Abierta = todavía no está comprada. "Pedido" y "parcial" siguen abiertas.
+export function listasAbiertasRequis() {
   let n = 0;
   for (const r of (state.requisiciones || [])) {
-    if (r.estatus === "comprado") continue;
-    for (const it of (r.items || [])) if (it.estatus !== "comprado") n++;
+    if (!r || r.estatus === "comprado") continue;
+    n++;
   }
   return n;
 }
