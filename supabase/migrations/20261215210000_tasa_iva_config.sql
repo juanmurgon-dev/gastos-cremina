@@ -1,4 +1,4 @@
--- Tasa de IVA del restaurante. NO APLICADA.
+-- Tasa de IVA del restaurante. Aplicada el 2026-12-15.
 --
 -- No cambia columnas. Solo escribe config.data.tasaIva = 0.08 en Cremina
 -- si esa llave todavía no existe. La app calcula venta sin IVA como

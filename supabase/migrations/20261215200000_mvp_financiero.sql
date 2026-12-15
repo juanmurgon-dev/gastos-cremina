@@ -1,4 +1,4 @@
--- MVP financiero, paso 1. NO APLICADA: se revisa y se corre a mano.
+-- MVP financiero, paso 1. Aplicada el 2026-12-15.
 --
 -- Todo es aditivo. No se borra ni se renombra ninguna columna.
 -- Las líneas viejas de tickets no se reclasifican: la cuenta vive en
