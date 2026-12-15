@@ -1,5 +1,5 @@
 -- Orden 3 de 4. SOLO después de que GitHub Pages esté sirviendo la
--- app v3.404 (la que pide un enlace firmado y entiende tanto la URL
+-- app v3.405 (la que pide un enlace firmado y entiende tanto la URL
 -- pública vieja como la ruta del archivo).
 --
 -- Si se corre antes, la app vieja intenta abrir la ruta como si fuera
@@ -7,7 +7,7 @@
 --
 -- No borra nada: cambia el texto de foto_url, de la URL pública a la
 -- ruta dentro del bucket. La app nueva ya deriva esa ruta sola; esto
--- deja la columna alineada con lo que se guarda a partir de v3.404.
+-- deja la columna alineada con lo que se guarda a partir de v3.405.
 
 update public.tickets
    set foto_url = split_part(

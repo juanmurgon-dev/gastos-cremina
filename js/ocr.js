@@ -1,6 +1,6 @@
-// OCR gratis en el navegador con Tesseract.js + un parser local que arma el
-// ticket a partir del texto. Así la mayoría de los tickets no cuestan API.
-// Si Tesseract no puede leer, quien llama escala a Claude (Haiku).
+// Lectura del ticket en el celular: Tesseract.js saca el texto y el parser
+// de abajo arma las líneas. Quien llama enseña el resultado para corregirlo
+// a mano. No hay otro lector.
 
 let _tessPromise = null;
 async function cargarTesseract() {
@@ -212,15 +212,13 @@ export function parsearTicketLocal(texto, { laxo = false } = {}) {
 
   // ── ¿Se le puede creer a esta lectura? ──────────────────────────
   //
-  // Esta es la parte que faltaba. Antes bastaba con sacar UNA línea para
-  // dar por bueno el ticket, y como el parser convertía casi cualquier
-  // renglón en artículo, siempre "salía bien" y nunca se llamaba a la IA.
-  // El resultado: el RFC, el teléfono y la dirección entraban al
-  // inventario como mercancía.
+  // Antes bastaba con sacar UNA línea para dar por bueno el ticket, y como
+  // el parser convertía casi cualquier renglón en artículo, el RFC, el
+  // teléfono y la dirección entraban al inventario como mercancía.
   //
-  // La única prueba honesta que se puede hacer sin ojos es la aritmética:
-  // si lo que leí suma lo que el propio ticket dice que suma, lo leí bien.
-  // Si no cuadra, no se adivina — se manda a la IA, que sí ve la foto.
+  // La prueba es la aritmética: si lo leído suma lo que el ticket dice
+  // que suma, se puede enseñar con más confianza. Si no cuadra, igual se
+  // enseña, para corregirlo a mano.
   const cerca = (a, b) => a > 0 && b > 0 && Math.abs(a - b) <= Math.max(1.5, b * 0.02);
   let confiable = false, motivo = "";
   if (lineas.length < 2) {
@@ -242,7 +240,7 @@ export function parsearTicketLocal(texto, { laxo = false } = {}) {
     motivo,
     leidas: candidatas,
     aviso: confiable
-      ? "Leído sin IA — la suma cuadra con el total del ticket. Aun así revisa el área de cada línea."
+      ? "La suma cuadra con el total del ticket. Revisa el área de cada línea."
       : "",
   };
 }

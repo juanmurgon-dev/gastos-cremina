@@ -1,6 +1,6 @@
 -- Orden 4 de 4. EL ÚLTIMO PASO.
 --
--- No correr hasta que la app v3.404 esté publicada. Esa versión pide
+-- No correr hasta que la app v3.405 esté publicada. Esa versión pide
 -- un enlace de unos minutos para enseñar la foto. Si el bucket se
 -- cierra antes, la app que todavía está en los celulares abre la URL
 -- pública y la foto no carga hasta que la persona vuelve a abrir Platify

@@ -1,7 +1,7 @@
 // Importador: sube los Excel de tu punto de venta (cortes diarios + reporte de artículos
 // semanal), los lee en el navegador y los carga a Supabase. Detecta el tipo solo.
 import { supabase } from "../supabase-init.js";
-import { invocarIA } from "../ia.js";
+import { leerReportePdf } from "../pdf-reporte.js";
 import * as store from "../store.js";
 import { money } from "../store.js";
 import { ic } from "../iconos.js";
@@ -758,15 +758,7 @@ function semanaMasReciente() {
   return best ? { desde: best.desde, hasta: best.hasta, periodo: best.periodo } : null;
 }
 
-// ── PDF: Claude (Edge Function) lo lee y devuelve JSON, y aquí lo cargamos ──
-function fileToBase64(file) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result).split(",")[1] || "");
-    r.onerror = () => rej(new Error("no pude leer el PDF"));
-    r.readAsDataURL(file);
-  });
-}
+// ── PDF de texto (Parrot): se lee en el navegador, sin servicio externo ──
 
 // Carga productos en productos_venta. Si es un reporte de UN DÍA (fechaDia), ACUMULA:
 // reemplaza solo ese día dentro de la semana (idempotente) y limpia el agregado
@@ -833,17 +825,12 @@ async function guardarKpiDesde(data) {
 }
 
 async function procesarPDF(f, semanaBackup) {
-  const pdfBase64 = await fileToBase64(f);
-  const { data, error } = await invocarIA("extraer-reporte", { pdfBase64 });
-  if (error) {
-    let msg = error.message || String(error);
-    if (error.context && typeof error.context.json === "function") {
-      try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch { /* usa msg */ }
-    }
-    return [`❌ ${f.name}: ${msg}`];
+  let data;
+  try { data = await leerReportePdf(f); }
+  catch (e) { return [`❌ ${f.name}: ${(e && e.message) || e}`]; }
+  if (!data || data.tipo === "desconocido") {
+    return [`⚠️ ${f.name}: no reconocí el PDF. Expórtalo a Excel desde el punto de venta y súbelo así.`];
   }
-  if (!data) return [`❌ ${f.name}: la función no devolvió datos.`];
-  if (data.error) return [`❌ ${f.name}: ${data.error}`];
 
   if (data.tipo === "corte") {
     await importarCorte({
