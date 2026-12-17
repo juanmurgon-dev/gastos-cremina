@@ -352,6 +352,11 @@ select option { color: var(--foreground); }
 .barra-track { flex: 1 1 24px; min-width: 16px; display: block; background: var(--default-200); border-radius: 999px; height: 8px; overflow: hidden; }
 .barra-fill { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; max-width: 100%; }
 .barra-row .val { width: auto; flex: 0 1 42%; max-width: 48%; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; overflow-wrap: anywhere; }
+/* Esas medidas son para la etiqueta de una barra. Una fila sin barra
+   (requisición, listas) usa el ancho que le pide su propio estilo. */
+.barra-row:not(:has(.barra-track)) .etq { flex: 1 1 auto; max-width: 100%; }
+.barra-row:not(:has(.barra-track)) .val { flex: 0 0 auto; max-width: none; width: auto; }
+.barra-row.req-fila > .etq { flex: 1 1 100%; width: 100%; max-width: none; }
 
 /* ── Gráfica de columnas ───────────────────────────────────── */
 .colchart { display: flex; align-items: flex-end; gap: 6px; height: 158px; padding-top: 18px; overflow-x: auto; max-width: 100%; min-width: 0; }

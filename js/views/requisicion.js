@@ -547,25 +547,25 @@ export function render(el) {
       .filter((n) => !conPrecio.has(n))
       .sort((a, b) => a.localeCompare(b, "es"));
     const provCampo = (provs.length || otros.length)
-      ? `<select data-f="prov" style="flex:1 1 100px;min-width:0">
+      ? `<select data-f="prov" style="flex:1 1 100%;min-width:0;max-width:100%">
           ${provs.map((p) => `<option value="${esc(p.proveedor)}"${p.proveedor === it.proveedor ? " selected" : ""}>${esc(p.proveedor)} · ${money(p.precio)}</option>`).join("")}
           ${otros.length ? `<optgroup label="Otros proveedores">${otros.map((n) => `<option value="${esc(n)}"${n === it.proveedor ? " selected" : ""}>${esc(n)}</option>`).join("")}</optgroup>` : ""}
           ${it.proveedor && !conPrecio.has(it.proveedor) && !otros.includes(it.proveedor) ? `<option value="${esc(it.proveedor)}" selected>${esc(it.proveedor)}</option>` : ""}
           <option value="__otro__">Otro proveedor…</option>
         </select>`
-      : `<input data-f="prov" value="${esc(it.proveedor)}" placeholder="Proveedor" style="flex:1 1 100px;min-width:0" />`;
+      : `<input data-f="prov" value="${esc(it.proveedor)}" placeholder="Proveedor" style="flex:1 1 100%;min-width:0;max-width:100%" />`;
     const ie = estatusInfo(it.estatus);
     const sku = it.codigo || store.codigoDeInsumo(it.nombre);
     const area = AREAS.includes(it.area) ? it.area : areaDe(it.nombre);
     // Franja de color a la izquierda: se distingue el área de un vistazo sin
     // tener que leer nada, y es el mismo color que en tickets y reportes.
-    return `<div class="barra-row" data-i="${idx}" style="gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--linea);border-left:4px solid ${colorArea(area)};padding:8px 0 8px 8px;margin-left:-8px">
-      <span class="etq" style="width:100%;display:flex;align-items:center;gap:8px">
+    return `<div class="barra-row req-fila" data-i="${idx}" style="gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--linea);border-left:4px solid ${colorArea(area)};padding:8px 0 8px 8px;margin-left:-8px">
+      <span class="etq" style="width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px">
         <button data-f="estat" class="chip" title="Toca para cambiar el estatus" style="background:${ie.c};border:none;cursor:pointer;flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.28);padding:6px 11px">${ie.t} <span style="font-size:12px;opacity:.9">↻</span></button>
         <button type="button" data-foto data-n="${esc(it.nombre)}" data-prov="${esc(it.proveedor || "")}" title="Ver la foto de la presentación" style="display:none;flex:0 0 auto;width:34px;height:34px;padding:0;border-radius:8px;border:1px solid var(--linea);background:var(--content2);overflow:hidden;cursor:pointer">
           <img alt="" style="width:100%;height:100%;object-fit:cover;display:block" />
         </button>
-        <span style="position:relative;flex:1;min-width:0">
+        <span style="position:relative;flex:1 1 100%;min-width:0">
           <input data-f="nom" value="${esc(it.nombre)}" autocomplete="off" title="Editar nombre del insumo" style="width:100%;font-weight:600;font-size:14px;border:1px solid var(--linea);border-radius:8px;padding:6px 8px;background:var(--content1)" />
           <div data-sug style="display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--blanco);border:1px solid var(--linea);border-radius:12px;box-shadow:var(--sombra);max-height:230px;overflow-y:auto;margin-top:4px;text-align:left"></div>
         </span>
