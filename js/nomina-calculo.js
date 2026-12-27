@@ -49,6 +49,20 @@ export function bolsaDeDias(diarias) {
   return DIAS_TIP.reduce((a, k) => a + num(d[k]), 0);
 }
 
+// Las semanas del Excel traen la bolsa y el desglose diario en ceros.
+// Si al abrirlas se sumaran los días, la bolsa guardada se volvería 0.
+export function bolsaAlAbrir(periodo) {
+  const mxn = periodo ? num(periodo.propinas_bolsa_mxn) : 0;
+  const usd = periodo ? num(periodo.propinas_bolsa_usd) : 0;
+  const sinDias = bolsaDeDias(periodo && periodo.propinas_diarias) === 0;
+  const conservar = !!periodo && sinDias && (Number(periodo.propinas_bolsa_mxn) > 0 || Number(periodo.propinas_bolsa_usd) > 0);
+  return {
+    bolsaManual: conservar,
+    propinas_bolsa_mxn: mxn,
+    propinas_bolsa_usd: usd,
+  };
+}
+
 export function horasTotales(linea) {
   return num(linea.dias_trabajados) * (num(linea.horas_turno) || 8);
 }

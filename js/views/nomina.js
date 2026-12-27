@@ -3,7 +3,7 @@
 import * as store from "../store.js";
 import { money } from "../store.js";
 import {
-  ajusteParaBruto, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito,
+  ajusteParaBruto, bolsaAlAbrir, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito,
   etiquetaSemana, isoLocal, laborPct, lunesDeSemana, netoAPagar, num,
   repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
   totalEmpleado, totalesSemana,
@@ -87,6 +87,7 @@ export function render(el) {
     const p = periodoDe(semana.anio, semana.semana);
     const lun = lunesDeSemana(semana.anio, semana.semana);
     const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
+    const bolsa = bolsaAlAbrir(p);
     borrador = {
       id: p ? p.id : null,
       anio: semana.anio,
@@ -96,13 +97,13 @@ export function render(el) {
       fecha_pago: p ? p.fecha_pago : isoLocal(dom),
       estado: p ? p.estado : "abierto",
       propinas_diarias: { lun: 0, mar: 0, mie: 0, jue: 0, vie: 0, sab: 0, dom: 0, ...(p && p.propinas_diarias) },
-      propinas_bolsa_mxn: p ? num(p.propinas_bolsa_mxn) : 0,
-      propinas_bolsa_usd: p ? num(p.propinas_bolsa_usd) : 0,
+      propinas_bolsa_mxn: bolsa.propinas_bolsa_mxn,
+      propinas_bolsa_usd: bolsa.propinas_bolsa_usd,
       propinas_efectivo_mxn: p ? num(p.propinas_efectivo_mxn) : 0,
       propinas_tarjeta_mxn: p ? num(p.propinas_tarjeta_mxn) : 0,
       tipo_cambio_usd: p && p.tipo_cambio_usd != null ? num(p.tipo_cambio_usd) : "",
       comision_propina: p ? num(p.comision_propina) : 0,
-      bolsaManual: false,
+      bolsaManual: bolsa.bolsaManual,
       lineas: p ? lineasDe(p) : [],
     };
     if (!p) prefijarActivos();

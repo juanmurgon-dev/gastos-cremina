@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sueldoPorDias, ajusteParaBruto, etiquetaSemana, semanaISO, totalesSemana, repartirPropinas, bolsaDeDias, resumenPuntos } from "../js/nomina-calculo.js";
+import { sueldoPorDias, ajusteParaBruto, etiquetaSemana, semanaISO, totalesSemana, repartirPropinas, bolsaDeDias, bolsaAlAbrir, resumenPuntos } from "../js/nomina-calculo.js";
 
 test("siete días pagan el sueldo base", () => {
   assert.equal(sueldoPorDias(7000, 7, 0), 7000);
@@ -55,6 +55,20 @@ test("el adelanto baja el neto y la propina no entra al costo laboral", async ()
   const t = totalesSemana([fila, { ...fila, tipo: "finiquito", sueldo_bruto: 1000, bonos: 0, propinas_pagadas: 0, descuentos_adelantos: 0 }]);
   assert.equal(t.sueldos, 3200);
   assert.equal(t.finiquitos, 1000);
+});
+
+test("una semana guardada sin desglose diario conserva la bolsa", () => {
+  const periodo = {
+    propinas_bolsa_mxn: 14100,
+    propinas_bolsa_usd: 6,
+    propinas_diarias: { lun: 0, mar: 0, mie: 0, jue: 0, vie: 0, sab: 0, dom: 0 },
+  };
+  const abierta = bolsaAlAbrir(periodo);
+  assert.equal(abierta.bolsaManual, true);
+  assert.equal(abierta.propinas_bolsa_mxn, 14100);
+  assert.equal(abierta.propinas_bolsa_usd, 6);
+  const bolsa = abierta.bolsaManual ? abierta.propinas_bolsa_mxn : bolsaDeDias(periodo.propinas_diarias);
+  assert.equal(bolsa, 14100);
 });
 
 test("una propina escrita a mano no se pisa al recalcular", () => {
