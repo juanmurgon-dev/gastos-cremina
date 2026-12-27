@@ -3,12 +3,12 @@
 import * as store from "../store.js";
 import { money } from "../store.js";
 import {
-  ajusteParaBruto, bolsaAlAbrir, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito,
+  ajusteParaBruto, AREAS_NOMINA, areaNomina, avisoBorrarEmpleado, bolsaAlAbrir, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito, nombreArea,
   etiquetaSemana, isoLocal, laborPct, lunesDeSemana, netoAPagar, num,
   repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
   totalEmpleado, totalesSemana,
 } from "../nomina-calculo.js";
-import { cargarNomina, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
+import { borrarEmpleado, cargarNomina, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const DIA_LBL = { lun: "L", mar: "M", mie: "X", jue: "J", vie: "V", sab: "S", dom: "D" };
@@ -26,6 +26,7 @@ export function render(el) {
   let abierto = null; // empleado expandido
   let verCarga = false;
   let verDias = false;
+  let avisoEmp = "";
   let vivo = true;
 
   el.innerHTML = `<div class="vacio">Cargando nómina…</div>`;
@@ -445,16 +446,23 @@ export function render(el) {
     try { await navigator.clipboard.writeText(txt); } catch (_) { prompt("Copia el resumen", txt); }
   }
 
+  function opcionesArea(actual) {
+    const id = actual || "";
+    return `<option value="">Elegir área</option>` + AREAS_NOMINA.map((a) =>
+      `<option value="${a.id}" ${id === a.id ? "selected" : ""}>${a.nombre}</option>`).join("");
+  }
+
   function pintarEmpleados(cuerpo) {
     const xs = datos.empleados || [];
     cuerpo.innerHTML = `
+      ${avisoEmp ? `<div class="ok-box" role="status" style="margin-bottom:12px">${esc(avisoEmp)}</div>` : ""}
       <div class="card">
         <h2>Empleados</h2>
         <p class="sub" style="margin-top:-6px">${esc(PUNTOS_REF)}.</p>
         <div class="nom-emp-form">
           <label class="campo"><span>Nombre</span><input id="e-nom" /></label>
           <label class="campo"><span>Puesto</span><input id="e-pto" /></label>
-          <label class="campo"><span>Área</span><input id="e-area" placeholder="cocina, barra, piso…" /></label>
+          <label class="campo"><span>Área</span><select id="e-area">${opcionesArea("")}</select></label>
           <label class="campo"><span>Sueldo semanal</span><input id="e-sue" type="number" step="any" /></label>
           <label class="campo"><span>Puntos</span><input id="e-pts" type="number" step="any" value="0" /></label>
           <label class="campo"><span>Horas</span><input id="e-hrs" type="number" step="any" value="8" /></label>
@@ -464,9 +472,12 @@ export function render(el) {
       </div>
       <div class="card">
         ${xs.length ? xs.map((e) => `<div class="nom-emp">
-          <div><b>${esc(e.nombre)}</b><span class="sub" style="display:block">${esc(e.puesto || "Sin puesto")} · ${esc(e.area || "sin área")}</span></div>
-          <div class="nom-emp-n"><b>${money(e.sueldo_semanal_base)}</b><span class="sub" style="display:block">${num(e.puntos_propina)} pts · ${e.activo === false ? "Inactivo" : "Activo"}</span></div>
-          <button type="button" class="btn sec chico" data-off="${esc(e.id)}">${e.activo === false ? "Reactivar" : "Desactivar"}</button>
+          <div class="nom-emp-quien"><b>${esc(e.nombre)}</b><span class="sub">${esc(e.puesto || "Sin puesto")} · ${esc(nombreArea(e.area))}</span></div>
+          <div class="nom-emp-n"><b>${money(e.sueldo_semanal_base)}</b><span class="sub">${num(e.puntos_propina)} pts · ${e.activo === false ? "Inactivo" : "Activo"}</span></div>
+          <div class="nom-emp-acc">
+            <button type="button" class="btn sec chico" data-edit="${esc(e.id)}">Editar</button>
+            <button type="button" class="btn peligro chico" data-del="${esc(e.id)}">Borrar</button>
+          </div>
         </div>`).join("") : `<p class="sub" style="margin:0">Todavía no hay empleados en el catálogo.</p>`}
       </div>`;
     cuerpo.querySelector("#e-add").addEventListener("click", async () => {
@@ -480,19 +491,108 @@ export function render(el) {
           horas_turno: cuerpo.querySelector("#e-hrs").value,
           activo: true,
         });
+        avisoEmp = "Empleado agregado.";
         datos = await cargarNomina();
         pintar();
       } catch (e) {
         cuerpo.querySelector("#e-msg").innerHTML = `<div class="error-box">${esc(e.message || e)}</div>`;
       }
     });
-    cuerpo.querySelectorAll("[data-off]").forEach((b) => b.addEventListener("click", async () => {
-      const e = xs.find((x) => x.id === b.dataset.off);
-      if (!e) return;
-      await guardarEmpleado({ ...e, activo: e.activo === false });
-      datos = await cargarNomina();
-      pintar();
+    cuerpo.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
+      const e = xs.find((x) => x.id === b.dataset.edit);
+      if (e) abrirEdicion(e);
     }));
+    cuerpo.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => {
+      const e = xs.find((x) => x.id === b.dataset.del);
+      if (e) confirmarBorrado(e);
+    }));
+  }
+
+  function abrirEdicion(emp) {
+    const bg = document.createElement("div");
+    bg.className = "modal-bg";
+    bg.innerHTML = `
+      <div class="modal" role="dialog" aria-labelledby="nom-edit-tit">
+        <h2 id="nom-edit-tit">Editar empleado</h2>
+        <label class="campo"><span>Nombre</span><input id="ed-nom" value="${esc(emp.nombre)}" /></label>
+        <label class="campo"><span>Puesto</span><input id="ed-pto" value="${esc(emp.puesto || "")}" /></label>
+        <label class="campo"><span>Área</span><select id="ed-area">${opcionesArea(areaNomina(emp.area))}</select></label>
+        <label class="campo"><span>Sueldo semanal base</span><input id="ed-sue" type="number" step="any" value="${num(emp.sueldo_semanal_base)}" /></label>
+        <label class="campo"><span>Puntos de propina</span><input id="ed-pts" type="number" step="any" value="${num(emp.puntos_propina)}" /></label>
+        <label class="campo"><span>Horas por turno</span><input id="ed-hrs" type="number" step="any" value="${num(emp.horas_turno) || 8}" /></label>
+        <label class="campo"><span>Estado</span><select id="ed-act">
+          <option value="1" ${emp.activo === false ? "" : "selected"}>Activo</option>
+          <option value="0" ${emp.activo === false ? "selected" : ""}>Inactivo</option>
+        </select></label>
+        <label class="campo"><span>Notas</span><input id="ed-not" value="${esc(emp.notas || "")}" /></label>
+        <div id="ed-msg"></div>
+        <button type="button" class="btn" id="ed-guardar">Guardar cambios</button>
+        <button type="button" class="btn sec" id="ed-cerrar" style="margin-top:8px">Cancelar</button>
+      </div>`;
+    document.body.appendChild(bg);
+    const cerrar = () => bg.remove();
+    bg.addEventListener("click", (ev) => { if (ev.target === bg) cerrar(); });
+    bg.querySelector("#ed-cerrar").addEventListener("click", cerrar);
+    bg.querySelector("#ed-nom").focus();
+    bg.querySelector("#ed-guardar").addEventListener("click", async () => {
+      const btn = bg.querySelector("#ed-guardar");
+      btn.disabled = true;
+      btn.textContent = "Guardando…";
+      try {
+        await guardarEmpleado({
+          id: emp.id,
+          nombre: bg.querySelector("#ed-nom").value,
+          puesto: bg.querySelector("#ed-pto").value,
+          area: bg.querySelector("#ed-area").value,
+          sueldo_semanal_base: bg.querySelector("#ed-sue").value,
+          puntos_propina: bg.querySelector("#ed-pts").value,
+          horas_turno: bg.querySelector("#ed-hrs").value,
+          activo: bg.querySelector("#ed-act").value === "1",
+          notas: bg.querySelector("#ed-not").value,
+        });
+        cerrar();
+        avisoEmp = `Se guardaron los cambios de ${bg.querySelector("#ed-nom").value.trim() || emp.nombre}. Las semanas ya guardadas no se modifican.`;
+        datos = await cargarNomina();
+        pintar();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Guardar cambios";
+        bg.querySelector("#ed-msg").innerHTML = `<div class="error-box">${esc(e.message || e)}</div>`;
+      }
+    });
+  }
+
+  function confirmarBorrado(emp) {
+    const bg = document.createElement("div");
+    bg.className = "modal-bg";
+    bg.innerHTML = `
+      <div class="modal" role="dialog" aria-labelledby="nom-del-tit">
+        <h2 id="nom-del-tit">Borrar empleado</h2>
+        <p>${esc(avisoBorrarEmpleado(emp.nombre))}</p>
+        <div id="del-msg"></div>
+        <button type="button" class="btn peligro" id="del-si">Sí, borrar a ${esc(emp.nombre)}</button>
+        <button type="button" class="btn sec" id="del-no" style="margin-top:8px">Cancelar</button>
+      </div>`;
+    document.body.appendChild(bg);
+    const cerrar = () => bg.remove();
+    bg.addEventListener("click", (ev) => { if (ev.target === bg) cerrar(); });
+    bg.querySelector("#del-no").addEventListener("click", cerrar);
+    bg.querySelector("#del-si").addEventListener("click", async () => {
+      const btn = bg.querySelector("#del-si");
+      btn.disabled = true;
+      btn.textContent = "Borrando…";
+      try {
+        await borrarEmpleado(emp.id);
+        cerrar();
+        avisoEmp = `${emp.nombre} ya no está en el catálogo. Las semanas guardadas siguen igual.`;
+        datos = await cargarNomina();
+        pintar();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = `Sí, borrar a ${emp.nombre}`;
+        bg.querySelector("#del-msg").innerHTML = `<div class="error-box">${esc(e.message || e)}</div>`;
+      }
+    });
   }
 
   return () => { vivo = false; };

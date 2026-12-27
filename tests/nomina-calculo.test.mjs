@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sueldoPorDias, ajusteParaBruto, etiquetaSemana, semanaISO, totalesSemana, repartirPropinas, bolsaDeDias, bolsaAlAbrir, resumenPuntos } from "../js/nomina-calculo.js";
+import { sueldoPorDias, ajusteParaBruto, etiquetaSemana, semanaISO, totalesSemana, repartirPropinas, bolsaDeDias, bolsaAlAbrir, payloadEmpleado, avisoBorrarEmpleado, resumenPuntos } from "../js/nomina-calculo.js";
 
 test("siete días pagan el sueldo base", () => {
   assert.equal(sueldoPorDias(7000, 7, 0), 7000);
@@ -69,6 +69,27 @@ test("una semana guardada sin desglose diario conserva la bolsa", () => {
   assert.equal(abierta.propinas_bolsa_usd, 6);
   const bolsa = abierta.bolsaManual ? abierta.propinas_bolsa_mxn : bolsaDeDias(periodo.propinas_diarias);
   assert.equal(bolsa, 14100);
+});
+
+test("editar un empleado arma el catálogo y no inventa un nombre vacío", () => {
+  const fila = payloadEmpleado({
+    nombre: "  Leo  ", puesto: "Mesero", area: "Piso",
+    sueldo_semanal_base: "3500", puntos_propina: "1.2", horas_turno: "",
+    activo: false, notas: "  turno noche ",
+  });
+  assert.equal(fila.nombre, "Leo");
+  assert.equal(fila.area, "piso");
+  assert.equal(fila.sueldo_semanal_base, 3500);
+  assert.equal(fila.horas_turno, 8);
+  assert.equal(fila.activo, false);
+  assert.equal(fila.notas, "turno noche");
+  assert.throws(() => payloadEmpleado({ nombre: "   " }), /nombre/);
+});
+
+test("borrar un empleado avisa que las semanas guardadas se quedan", () => {
+  const aviso = avisoBorrarEmpleado("Giselle");
+  assert.match(aviso, /Giselle/);
+  assert.match(aviso, /semanas de nómina ya guardadas/);
 });
 
 test("una propina escrita a mano no se pisa al recalcular", () => {

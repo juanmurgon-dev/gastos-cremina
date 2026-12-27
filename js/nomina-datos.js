@@ -1,7 +1,7 @@
 // Lectura y guardado de la nómina. La RLS de la base es el candado:
 // si quien llama no es owner ni admin, estas consultas no devuelven filas.
 import { supabase } from "./supabase-init.js";
-import { num } from "./nomina-calculo.js";
+import { num, payloadEmpleado } from "./nomina-calculo.js";
 
 function faltaTabla(error) {
   const m = (error && error.message) || "";
@@ -32,24 +32,23 @@ export async function cargarNomina() {
 }
 
 export async function guardarEmpleado(fila) {
-  const row = {
-    nombre: String(fila.nombre || "").trim(),
-    puesto: String(fila.puesto || "").trim(),
-    area: String(fila.area || "").trim(),
-    sueldo_semanal_base: num(fila.sueldo_semanal_base),
-    puntos_propina: num(fila.puntos_propina),
-    horas_turno: num(fila.horas_turno) || 8,
-    activo: fila.activo !== false,
-    notas: String(fila.notas || ""),
-    editado_en: new Date().toISOString(),
-  };
-  if (!row.nombre) throw new Error("El empleado necesita nombre.");
+  const row = { ...payloadEmpleado(fila), editado_en: new Date().toISOString() };
   if (fila.id) {
     const { error } = await supabase.from("nomina_empleados").update(row).eq("id", fila.id);
     if (error) throw error;
     return;
   }
   const { error } = await supabase.from("nomina_empleados").insert(row);
+  if (error) throw error;
+}
+
+// Quita al empleado del catálogo. Las líneas guardadas se quedan:
+// solo se suelta el vínculo, y el nombre y los totales de cada semana siguen.
+export async function borrarEmpleado(id) {
+  if (!id) throw new Error("Falta el empleado.");
+  const { error: errLin } = await supabase.from("nomina_lineas").update({ empleado_id: null }).eq("empleado_id", id);
+  if (errLin) throw errLin;
+  const { error } = await supabase.from("nomina_empleados").delete().eq("id", id);
   if (error) throw error;
 }
 

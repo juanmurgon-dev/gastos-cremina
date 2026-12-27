@@ -51,6 +51,49 @@ export function bolsaDeDias(diarias) {
 
 // Las semanas del Excel traen la bolsa y el desglose diario en ceros.
 // Si al abrirlas se sumaran los días, la bolsa guardada se volvería 0.
+export const AREAS_NOMINA = [
+  { id: "cocina", nombre: "Cocina" },
+  { id: "barra", nombre: "Barra" },
+  { id: "piso", nombre: "Piso" },
+  { id: "gerencia", nombre: "Gerencia/Admin" },
+];
+
+export function areaNomina(valor) {
+  const v = String(valor || "").trim().toLowerCase();
+  if (AREAS_NOMINA.some((a) => a.id === v)) return v;
+  if (/gerencia|admin/.test(v)) return "gerencia";
+  if (v === "cocina" || v === "barra" || v === "piso") return v;
+  return "";
+}
+
+export function nombreArea(valor) {
+  const id = areaNomina(valor);
+  const hit = AREAS_NOMINA.find((a) => a.id === id);
+  return hit ? hit.nombre : (valor || "Sin área");
+}
+
+// Lo que se guarda en el catálogo. No toca las semanas ya guardadas.
+export function payloadEmpleado(fila) {
+  const nombre = String((fila && fila.nombre) || "").trim();
+  if (!nombre) throw new Error("El empleado necesita nombre.");
+  const horas = num(fila.horas_turno);
+  return {
+    nombre,
+    puesto: String(fila.puesto || "").trim(),
+    area: areaNomina(fila.area),
+    sueldo_semanal_base: Math.max(0, num(fila.sueldo_semanal_base)),
+    puntos_propina: Math.max(0, num(fila.puntos_propina)),
+    horas_turno: horas > 0 ? horas : 8,
+    activo: fila.activo !== false && fila.activo !== "false",
+    notas: String(fila.notas || "").trim(),
+  };
+}
+
+export function avisoBorrarEmpleado(nombre) {
+  const quien = String(nombre || "").trim() || "este empleado";
+  return `¿Borrar a ${quien} del catálogo? Las semanas de nómina ya guardadas conservan su nombre y sus totales.`;
+}
+
 export function bolsaAlAbrir(periodo) {
   const mxn = periodo ? num(periodo.propinas_bolsa_mxn) : 0;
   const usd = periodo ? num(periodo.propinas_bolsa_usd) : 0;

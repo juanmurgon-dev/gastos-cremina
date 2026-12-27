@@ -713,9 +713,17 @@ img, svg, video, canvas { max-width: 100%; }
 .nom-pie { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; padding-top: 10px; font-size: 13px; }
 .nom-toggle { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; }
 .nom-toggle input { width: auto; min-height: 0; }
-.nom-emp { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--divider); }
-.nom-emp .btn { width: auto; flex: none; }
-.nom-emp-n { text-align: right; }
+.nom-emp { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--divider); }
+.nom-emp .btn { width: auto; flex: none; min-height: 44px; }
+.nom-emp-quien { min-width: 0; flex: 1 1 140px; }
+.nom-emp-quien .sub, .nom-emp-n .sub { display: block; }
+.nom-emp-n { text-align: right; flex: none; }
+.nom-emp-acc { display: flex; gap: 8px; flex: none; }
+@media (max-width: 700px) {
+  .nom-emp { flex-wrap: wrap; }
+  .nom-emp-acc { width: 100%; }
+  .nom-emp-acc .btn { flex: 1 1 0; }
+}
 @media (max-width: 700px) {
   .nom-tabla { display: none; }
   .nom-cards { display: block; }
