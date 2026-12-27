@@ -6,6 +6,7 @@
 // SPLH vienen en rebanadas posteriores.
 import * as store from "../store.js";
 import { money, num, toISO } from "../store.js";
+import { nominaOrdinariaEnMes } from "../nomina-calculo.js";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -86,9 +87,12 @@ export function montar(el) {
     const comision = S * comisionPct / 100;
     const gfMes = store.gastoFijoMensual();
     const gfPer = gfMes / diasMes * dias;                       // fijos prorrateados al periodo
-    const laborMes = (store.state.gastosFijos || [])
-      .filter((g) => g.activo !== false && RE_NOMINA.test(g.concepto || ""))
-      .reduce((a, g) => a + num(g.monto_mensual), 0);
+    const nom = nominaOrdinariaEnMes(store.state.nominaPeriodos, store.state.nominaLineas, base.getFullYear(), base.getMonth());
+    const laborMes = nom.hubo
+      ? nom.total
+      : (store.state.gastosFijos || [])
+        .filter((g) => g.activo !== false && RE_NOMINA.test(g.concepto || ""))
+        .reduce((a, g) => a + num(g.monto_mensual), 0);
     const laborPer = laborMes / diasMes * dias;
 
     // ── La cuenta (Sección 5 del spec) ──

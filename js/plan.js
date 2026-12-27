@@ -18,7 +18,7 @@
 // "n." = Inventario, "g." = Gastos, "c." = tarjeta de Inicio, "e." = Equipo.
 export const DESTINOS = {
   inicio: "Portada",  ventas: "Ventas",  insumos: "Insumos",
-  inventario: "Inventario",  reportes: "Gastos",  equipo: "Equipo",
+  inventario: "Inventario",  reportes: "Gastos",  equipo: "Equipo",  nomina: "Nómina",
 
   "v.ventas": "Venta por producto",  "v.margen": "Margen",
   "v.recetas": "Recetas",            "v.meseros": "Meseros (detalle)",
@@ -55,6 +55,7 @@ const PRO = [
   "ventas", "v.ventas",
   "i.requisicion",
   "c.tendencia",
+  "nomina",
 ];
 
 const PLANES = { lite: LITE, pro: PRO, trial: PRO, starter: LITE };

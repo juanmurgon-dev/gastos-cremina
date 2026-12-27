@@ -7,6 +7,7 @@ import { supabase } from "./supabase-init.js";
 import { rutaDeFoto } from "./foto-ruta.js";
 import { alzasProveedor, buscarDuplicado, claveNombre, sugerenciasDeCompras } from "./captura-ayuda.js";
 import { tasaIvaDe, ventaNetaDe } from "./venta-neta.js";
+import { esConceptoNomina, nominaOrdinariaEnMes } from "./nomina-calculo.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -36,6 +37,8 @@ export const state = {
   combos: [],
   variantes: [],
   gastosFijos: [],
+  nominaPeriodos: [],
+  nominaLineas: [],
   requisiciones: [],
   costosPlatillo: [],   // costo directo por platillo (para el margen)
   recetas: [],          // recetas: platillo/preparación → insumos + cantidad
@@ -492,6 +495,12 @@ export function esJefe() {
   if (!state.multiTenant) return true;
   return ROLES_JEFE.includes(state.miRol);
 }
+// Nómina: solo owner y admin. Gerente y chef no la ven, aunque sean jefes.
+export function esDuenoOAdmin() {
+  if (!state.rolCargado) return false;
+  if (!state.multiTenant) return true;
+  return state.miRol === "owner" || state.miRol === "admin";
+}
 // Rol acotado a un área (barista → barra, ayudante → cocina).
 export function miArea() { return state.miArea || ""; }
 export function esDeArea() { return !esJefe() && !!miArea(); }
@@ -560,7 +569,23 @@ async function cargarProductos() {
 
 async function cargarGastosFijos() {
   const { data, error } = await supabase.from("gastos_fijos").select("*").order("monto_mensual", { ascending: false });
-  if (!error && data) { state.gastosFijos = data; notify(); }
+  if (!error && data) {
+    // Aunque la policy todavía no esté aplicada, la pantalla no enseña la
+    // fila de nómina a quien no es owner ni admin.
+    state.gastosFijos = esDuenoOAdmin() ? data : data.filter((g) => !esConceptoNomina(g.concepto));
+    notify();
+  }
+}
+
+async function cargarNominaResumen() {
+  if (!esDuenoOAdmin()) { state.nominaPeriodos = []; state.nominaLineas = []; return; }
+  const [p, l] = await Promise.all([
+    supabase.from("nomina_periodos").select("id, periodo_inicio, periodo_fin, estado"),
+    supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, imss_patronal, isn_estatal"),
+  ]);
+  if (!p.error) state.nominaPeriodos = p.data || [];
+  if (!l.error) state.nominaLineas = l.data || [];
+  notify();
 }
 
 async function cargarCostosPlatillo() {
@@ -1114,8 +1139,13 @@ export async function exportarRespaldo() {
 }
 
 // Suma mensual de los gastos fijos activos.
-export function gastoFijoMensual() {
-  return (state.gastosFijos || []).filter((g) => g.activo !== false).reduce((a, g) => a + num(g.monto_mensual), 0);
+export function gastoFijoMensual(fecha = new Date()) {
+  const nom = nominaOrdinariaEnMes(state.nominaPeriodos, state.nominaLineas, fecha.getFullYear(), fecha.getMonth());
+  const fijos = (state.gastosFijos || [])
+    .filter((g) => g.activo !== false)
+    .filter((g) => !(nom.hubo && esConceptoNomina(g.concepto)))
+    .reduce((a, g) => a + num(g.monto_mensual), 0);
+  return fijos + (nom.hubo ? nom.total : 0);
 }
 
 export async function guardarGastoFijo(g) {
@@ -1181,7 +1211,7 @@ export async function init() {
   arrancado = true;
   // allSettled: aunque una consulta falle, la app SIEMPRE deja de estar "cargando".
   await cargarMiOrg();  // primero: define single vs multi-tenant y el orgId
-  await Promise.allSettled([cargarTickets(), cargarConfig(), cargarCortes(), cargarProductos(), cargarPerfil(), cargarGastosFijos(), cargarRequisiciones(), cargarCostosPlatillo(), cargarRecetas(), cargarRecetasFicha(), cargarKpis(), cargarVentasSemana(), cargarInvArticulos(), cargarConteos(), cargarCierres(), cargarIngredientesMaestro()]);
+  await Promise.allSettled([cargarTickets(), cargarConfig(), cargarCortes(), cargarProductos(), cargarPerfil(), cargarGastosFijos(), cargarNominaResumen(), cargarRequisiciones(), cargarCostosPlatillo(), cargarRecetas(), cargarRecetasFicha(), cargarKpis(), cargarVentasSemana(), cargarInvArticulos(), cargarConteos(), cargarCierres(), cargarIngredientesMaestro()]);
   try { await recalcularTodos(); } catch (e) { /* recetas o precios aún no disponibles */ }
   state.listo = true;
   notify();

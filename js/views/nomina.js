@@ -1,0 +1,539 @@
+// Nómina semanal. Solo owner y admin: la pestaña ni se dibuja para otro rol,
+// y la base tampoco entrega las filas.
+import * as store from "../store.js";
+import { money } from "../store.js";
+import {
+  ajusteParaBruto, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito,
+  etiquetaSemana, isoLocal, laborPct, lunesDeSemana, netoAPagar, num,
+  repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
+  totalEmpleado, totalesSemana,
+} from "../nomina-calculo.js";
+import { cargarNomina, guardarAguinaldo, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
+
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const DIA_LBL = { lun: "L", mar: "M", mie: "X", jue: "J", vie: "V", sab: "S", dom: "D" };
+const PUNTOS_REF = "Mesero 1.2 / 0.9 · Barista 1.0 / 0.5 · Cocinero 0.8 / 0.5 · Cajera 0.7 · Aux. cocina y loza 0.5 / 0.3 · Chef y gerente 0";
+
+export function render(el) {
+  if (!store.esDuenoOAdmin()) {
+    el.innerHTML = `<div class="card"><h2>Nómina</h2><p class="sub" style="margin:0">Esta pantalla es solo para owner y admin.</p></div>`;
+    return null;
+  }
+  let sub = "calculo";
+  let datos = null;
+  let semana = null; // { anio, semana }
+  let borrador = null;
+  let abierto = null; // empleado expandido
+  let verCarga = false;
+  let verDias = false;
+  let anioAg = 2026;
+  let vivo = true;
+
+  el.innerHTML = `<div class="vacio">Cargando nómina…</div>`;
+  cargarNomina().then((d) => { if (!vivo) return; datos = d; pintar(); });
+
+  function pintar() {
+    if (!datos) return;
+    el.innerHTML = `
+      <div class="nom-top">
+        <div>
+          <h2 style="margin:0">Nómina</h2>
+          <p class="sub" style="margin:2px 0 0">Sueldos de la semana. Las propinas se reparten y no entran al costo laboral.</p>
+        </div>
+      </div>
+      <div class="segmented" id="nom-sub">
+        <button type="button" data-s="calculo">Cálculo semanal</button>
+        <button type="button" data-s="empleados">Empleados</button>
+        <button type="button" data-s="aguinaldos">Aguinaldos</button>
+      </div>
+      <div id="nom-cuerpo"></div>`;
+    el.querySelectorAll("#nom-sub button").forEach((b) => {
+      b.classList.toggle("act", b.dataset.s === sub);
+      b.addEventListener("click", () => { sub = b.dataset.s; pintar(); });
+    });
+    const cuerpo = el.querySelector("#nom-cuerpo");
+    if (datos.error) {
+      cuerpo.innerHTML = `<div class="aviso-box" role="status">${esc(datos.error)}</div>`;
+      return;
+    }
+    if (sub === "empleados") return pintarEmpleados(cuerpo);
+    if (sub === "aguinaldos") return pintarAguinaldos(cuerpo);
+    pintarCalculo(cuerpo);
+  }
+
+  function periodosOrden() {
+    return (datos.periodos || []).slice().sort((a, b) => String(b.periodo_inicio).localeCompare(String(a.periodo_inicio)));
+  }
+
+  function asegurarSemana() {
+    if (semana) return;
+    const hoy = semanaISO(new Date());
+    const guardada = periodosOrden()[0];
+    semana = guardada && guardada.semana_numero
+      ? { anio: guardada.anio, semana: guardada.semana_numero }
+      : hoy;
+    borrador = null;
+  }
+
+  function periodoDe(anio, sem) {
+    return (datos.periodos || []).find((p) => Number(p.anio) === anio && Number(p.semana_numero) === sem) || null;
+  }
+
+  function lineasDe(periodo) {
+    if (!periodo) return [];
+    return (datos.lineas || []).filter((l) => l.periodo_id === periodo.id).map((l) => ({ ...l }));
+  }
+
+  function abrirBorrador() {
+    asegurarSemana();
+    if (borrador && borrador.anio === semana.anio && borrador.semana_numero === semana.semana) return borrador;
+    const p = periodoDe(semana.anio, semana.semana);
+    const lun = lunesDeSemana(semana.anio, semana.semana);
+    const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
+    borrador = {
+      id: p ? p.id : null,
+      anio: semana.anio,
+      semana_numero: semana.semana,
+      periodo_inicio: p ? p.periodo_inicio : isoLocal(lun),
+      periodo_fin: p ? p.periodo_fin : isoLocal(dom),
+      fecha_pago: p ? p.fecha_pago : isoLocal(dom),
+      estado: p ? p.estado : "abierto",
+      propinas_diarias: { lun: 0, mar: 0, mie: 0, jue: 0, vie: 0, sab: 0, dom: 0, ...(p && p.propinas_diarias) },
+      propinas_bolsa_mxn: p ? num(p.propinas_bolsa_mxn) : 0,
+      propinas_bolsa_usd: p ? num(p.propinas_bolsa_usd) : 0,
+      propinas_efectivo_mxn: p ? num(p.propinas_efectivo_mxn) : 0,
+      propinas_tarjeta_mxn: p ? num(p.propinas_tarjeta_mxn) : 0,
+      tipo_cambio_usd: p && p.tipo_cambio_usd != null ? num(p.tipo_cambio_usd) : "",
+      comision_propina: p ? num(p.comision_propina) : 0,
+      bolsaManual: false,
+      lineas: p ? lineasDe(p) : [],
+    };
+    if (!p) prefijarActivos();
+    recalcular();
+    return borrador;
+  }
+
+  function prefijarActivos() {
+    const ya = new Set(borrador.lineas.map((l) => l.empleado));
+    for (const e of datos.empleados || []) {
+      if (e.activo === false || ya.has(e.nombre)) continue;
+      borrador.lineas.push(lineaDeEmpleado(e));
+    }
+  }
+
+  function lineaDeEmpleado(e) {
+    const dias = 7;
+    const base = num(e.sueldo_semanal_base);
+    return {
+      empleado: e.nombre, empleado_id: e.id, puesto: e.puesto || "", area: e.area || "",
+      sueldo_base: base, dias_trabajados: dias, ajuste: 0,
+      sueldo_bruto: sueldoPorDias(base, dias, 0),
+      bonos: 0, descuentos_adelantos: 0, tipo: "normal",
+      puntos_propina: num(e.puntos_propina), horas_turno: num(e.horas_turno) || 8,
+      propinas_pagadas: 0, propina_usd: 0, propina_manual: false, propina_nota: "",
+      metodo_pago: "efectivo", monto_efectivo: 0, monto_transferencia: 0,
+      imss_patronal: 0, isn_estatal: 0, notas: "",
+    };
+  }
+
+  function recalcular() {
+    if (!borrador.bolsaManual) borrador.propinas_bolsa_mxn = bolsaDeDias(borrador.propinas_diarias);
+    borrador.lineas = repartirPropinas(borrador.lineas, borrador.propinas_bolsa_mxn);
+  }
+
+  function ventaNetaSemana(p) {
+    const cortes = store.cortesEnRango(p.periodo_inicio, p.periodo_fin);
+    return cortes.reduce((a, c) => a + store.ventaNetaCorte(c), 0);
+  }
+
+  function propinaTarjetaCortes(p) {
+    const cortes = store.cortesEnRango(p.periodo_inicio, p.periodo_fin);
+    if (!cortes.length || cortes.every((c) => c.propinas == null && c.propina_tarjeta == null)) return null;
+    return cortes.reduce((a, c) => a + num(c.propinas != null ? c.propinas : c.propina_tarjeta), 0);
+  }
+
+  function pintarCalculo(cuerpo) {
+    const b = abrirBorrador();
+    const tot = totalesSemana(b.lineas);
+    const pts = resumenPuntos(b.lineas, b.propinas_bolsa_mxn);
+    const venta = ventaNetaSemana(b);
+    const pct = laborPct(tot.sueldos + tot.carga, venta);
+    const sem = semaforoLabor(pct);
+    const prev = semanaAnterior(b);
+    const prevTot = prev ? totalesSemana(lineasDe(prev)) : null;
+    const delta = prevTot && prevTot.sueldos > 0 ? (tot.sueldos - prevTot.sueldos) / prevTot.sueldos : null;
+    const repartido = b.lineas.reduce((a, l) => a + num(l.propinas_pagadas), 0);
+    const cuadra = Math.abs(repartido - num(b.propinas_bolsa_mxn)) <= 1;
+    const parrot = propinaTarjetaCortes(b);
+    const tarjeta = num(b.propinas_tarjeta_mxn);
+    const areas = desgloseArea(b.lineas, venta);
+
+    const opciones = opcionesSemana();
+    cuerpo.innerHTML = `
+      <div class="card nom-barra">
+        <label class="campo" style="margin:0;flex:1;min-width:0">
+          <span>Semana</span>
+          <select id="nom-semana">${opciones}</select>
+        </label>
+        <button type="button" class="btn sec chico" id="nom-nueva">+ Nueva semana</button>
+        <button type="button" class="pill nom-estado ${b.estado === "pagado" ? "pagado" : ""}" id="nom-estado">${b.estado === "pagado" ? "Pagado" : "Abierto"}</button>
+        <button type="button" class="btn chico" id="nom-guardar">Guardar semana</button>
+      </div>
+      <div id="nom-msg"></div>
+
+      <div class="nom-kpis">
+        ${kpi("Total sueldos", money(tot.sueldos), delta == null ? "Sin semana anterior" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta * 100))}% vs semana pasada`)}
+        ${kpi("Bolsa de propinas", money(b.propinas_bolsa_mxn), `Valor por punto ${money(pts.valorPorPunto)} · ${pts.totalPuntos.toFixed(1)} pts`)}
+        ${kpi("Gran total semana", money(tot.pagar), "Neto a pagar + propinas. La propina no es gasto.")}
+        ${kpi("Costo laboral", pct == null ? "—" : Math.round(pct) + "%", sem.texto, sem.clase)}
+      </div>
+      <p class="sub nom-nota">Costo laboral = nómina ordinaria + carga patronal, entre la venta sin IVA de la semana. Finiquitos ${money(tot.finiquitos)} y aguinaldos van aparte. ${tot.empleados} empleados.</p>
+
+      <div class="card">
+        <div class="nom-areas">${areas.map((a) => `
+          <div class="nom-area"><span>${esc(a.area)}</span><b>${money(a.monto)}</b><span class="sub">${a.pct == null ? "—" : a.pct.toFixed(1) + "%"}</span></div>`).join("")}</div>
+      </div>
+
+      <div class="card">
+        <button type="button" class="nom-desglose" id="nom-ver-dias">${verDias ? "Ocultar" : "Desglose diario de propinas (Lun–Dom)"}</button>
+        ${verDias ? `<div class="nom-dias">${DIAS_TIP.map((k) => `
+          <label><span>${DIA_LBL[k]}</span><input data-dia="${k}" type="number" inputmode="decimal" min="0" step="any" value="${num(b.propinas_diarias[k]) || ""}" /></label>`).join("")}</div>
+          <div class="fila" style="gap:8px;margin-top:8px">
+            <label class="campo" style="flex:1;margin:0"><span>Bolsa MXN</span><input id="nom-bolsa" type="number" step="any" value="${num(b.propinas_bolsa_mxn)}" /></label>
+            <label class="campo" style="flex:1;margin:0"><span>Efectivo</span><input id="nom-ef" type="number" step="any" value="${num(b.propinas_efectivo_mxn) || ""}" /></label>
+            <label class="campo" style="flex:1;margin:0"><span>Tarjeta</span><input id="nom-tj" type="number" step="any" value="${num(b.propinas_tarjeta_mxn) || ""}" /></label>
+          </div>
+          <div class="fila" style="gap:8px">
+            <label class="campo" style="flex:1;margin:0"><span>Bolsa USD</span><input id="nom-usd" type="number" step="any" value="${num(b.propinas_bolsa_usd) || ""}" /></label>
+            <label class="campo" style="flex:1;margin:0"><span>Tipo de cambio</span><input id="nom-tc" type="number" step="any" placeholder="Si va vacío, el dólar se reparte en dólares" value="${b.tipo_cambio_usd === "" ? "" : b.tipo_cambio_usd}" /></label>
+            <label class="campo" style="flex:1;margin:0"><span>Comisión</span><input id="nom-com" type="number" step="any" value="${num(b.comision_propina) || ""}" /></label>
+          </div>` : ""}
+        <div class="nom-badges">
+          <span class="pill ${cuadra ? "ok" : "mal"}">${cuadra ? "Lo repartido cuadra con la bolsa" : "Lo repartido no cuadra con la bolsa"}</span>
+          ${parrot == null
+            ? `<span class="pill">Sin propina de tarjeta en los cortes de esta semana</span>`
+            : Math.abs(parrot - tarjeta) <= 1
+              ? `<span class="pill ok">La tarjeta cuadra con los cortes</span>`
+              : `<span class="pill ojo">Tarjeta ${money(tarjeta)} · cortes ${money(parrot)}</span>`}
+        </div>
+        <p class="sub" style="margin:8px 0 0">Reparto automático de propinas listo. Hoy se captura a mano el día y el sistema reparte por puntos. ${esc(PUNTOS_REF)}.</p>
+      </div>
+
+      <div class="card nom-tabla-caja">
+        <div class="nom-tabla" role="table">
+          <div class="nom-tr nom-th" role="row"><span>Empleado</span><span>Días</span><span>Sueldo</span><span>Propina</span><span>Total</span></div>
+          ${b.lineas.map((l, i) => filaHtml(l, i)).join("")}
+        </div>
+        <div class="nom-cards">${b.lineas.map((l, i) => tarjetaHtml(l, i)).join("")}</div>
+        <div class="nom-pie">
+          <b>Total</b>
+          <span>${money(tot.neto)} neto</span>
+          <span>${money(tot.propinasMxn)} propinas</span>
+          <span>${money(tot.pagar)}</span>
+        </div>
+        <div class="fila" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn sec" id="nom-add" style="flex:1">Agregar empleado</button>
+          <button type="button" class="btn sec" id="nom-copiar" style="flex:1">Copiar resumen</button>
+        </div>
+        <label class="nom-toggle"><input type="checkbox" id="nom-carga" ${verCarga ? "checked" : ""} /> Mostrar carga patronal / IMSS</label>
+      </div>`;
+
+    cuerpo.querySelector("#nom-semana").addEventListener("change", (e) => {
+      const [anio, sem] = e.target.value.split("-").map(Number);
+      semana = { anio, semana: sem };
+      borrador = null;
+      abierto = null;
+      pintar();
+    });
+    cuerpo.querySelector("#nom-nueva").addEventListener("click", nuevaSemana);
+    cuerpo.querySelector("#nom-estado").addEventListener("click", () => {
+      b.estado = b.estado === "pagado" ? "abierto" : "pagado";
+      pintar();
+    });
+    cuerpo.querySelector("#nom-guardar").addEventListener("click", () => guardar(cuerpo));
+    cuerpo.querySelector("#nom-ver-dias").addEventListener("click", () => { verDias = !verDias; pintar(); });
+    cuerpo.querySelector("#nom-carga").addEventListener("change", (e) => { verCarga = e.target.checked; pintar(); });
+    cuerpo.querySelector("#nom-add").addEventListener("click", agregarFila);
+    cuerpo.querySelector("#nom-copiar").addEventListener("click", copiarResumen);
+    engancharDias(cuerpo);
+    engancharFilas(cuerpo);
+  }
+
+  function kpi(tit, cifra, sub, tono) {
+    return `<div class="nom-kpi ${tono || ""}"><span>${tit}</span><b>${cifra}</b><small>${esc(sub)}</small></div>`;
+  }
+
+  function opcionesSemana() {
+    const hoy = semanaISO(new Date());
+    const set = new Map();
+    for (let i = 0; i < 12; i++) {
+      let sem = hoy.semana - i;
+      let anio = hoy.anio;
+      if (sem < 1) { anio -= 1; sem += 52; }
+      set.set(anio + "-" + sem, { anio, semana: sem });
+    }
+    for (const p of datos.periodos || []) {
+      if (p.semana_numero) set.set(p.anio + "-" + p.semana_numero, { anio: p.anio, semana: p.semana_numero });
+    }
+    return [...set.values()]
+      .sort((a, b) => b.anio - a.anio || b.semana - a.semana)
+      .map((s) => `<option value="${s.anio}-${s.semana}" ${s.anio === semana.anio && s.semana === semana.semana ? "selected" : ""}>${esc(etiquetaSemana(s.anio, s.semana))}</option>`)
+      .join("");
+  }
+
+  function semanaAnterior(b) {
+    let sem = b.semana_numero - 1;
+    let anio = b.anio;
+    if (sem < 1) { anio -= 1; sem = 52; }
+    return periodoDe(anio, sem);
+  }
+
+  function filaHtml(l, i) {
+    const fin = esFiniquito(l);
+    return `<div class="nom-bloque">
+      <div class="nom-tr" role="row">
+        <span><b>${esc(l.empleado)}</b> <i class="nom-puesto">${esc(l.puesto || "—")}</i>${fin ? ` <i class="nom-fin">FINIQUITO</i>` : ""}</span>
+        <span>${num(l.dias_trabajados)} d · ${num(l.horas_turno) || 8} h · ${num(l.puntos_propina)} pt</span>
+        <span>${money(l.sueldo_bruto)}</span>
+        <span>${money(l.propinas_pagadas)}${l.propina_manual ? " · a mano" : ""}</span>
+        <span><b>${money(totalEmpleado(l))}</b> <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar" : "Detalle"}</button></span>
+      </div>
+      ${abierto === i ? detalleHtml(l, i) : ""}
+    </div>`;
+  }
+
+  function tarjetaHtml(l, i) {
+    return `<article class="nom-card">
+      <header><b>${esc(l.empleado)}</b><i class="nom-puesto">${esc(l.puesto || "—")}</i>${esFiniquito(l) ? `<i class="nom-fin">FINIQUITO</i>` : ""}</header>
+      <div class="nom-card-grid">
+        <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
+        <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" step="any" value="${num(l.sueldo_bruto)}" /></label>
+        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" step="any" value="${num(l.propinas_pagadas)}" /></label>
+        <label>Total<b>${money(totalEmpleado(l))}</b></label>
+      </div>
+      <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar detalle" : "Ajuste, pago y notas"}</button>
+      ${abierto === i ? detalleHtml(l, i) : ""}
+    </article>`;
+  }
+
+  function detalleHtml(l, i) {
+    return `<div class="nom-detalle">
+      <label>Sueldo base<input data-i="${i}" data-c="sueldo_base" type="number" step="any" value="${num(l.sueldo_base)}" /></label>
+      <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
+      <label>Horas por turno<input data-i="${i}" data-c="horas_turno" type="number" step="any" value="${num(l.horas_turno) || 8}" /></label>
+      <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" step="any" value="${num(l.puntos_propina)}" /></label>
+      <label>Ajuste / bono<input data-i="${i}" data-c="ajuste" type="number" step="any" value="${num(l.ajuste)}" /></label>
+      <label>Bono extra<input data-i="${i}" data-c="bonos" type="number" step="any" value="${num(l.bonos)}" /></label>
+      <label>Adelanto<input data-i="${i}" data-c="descuentos_adelantos" type="number" step="any" value="${num(l.descuentos_adelantos)}" /></label>
+      <label>Propina USD<input data-i="${i}" data-c="propina_usd" type="number" step="any" value="${num(l.propina_usd)}" /></label>
+      <label>Pago<select data-i="${i}" data-c="metodo_pago">
+        ${["efectivo", "transferencia", "mixto"].map((m) => `<option ${l.metodo_pago === m ? "selected" : ""}>${m}</option>`).join("")}
+      </select></label>
+      ${l.metodo_pago === "mixto" ? `<label>Efectivo<input data-i="${i}" data-c="monto_efectivo" type="number" step="any" value="${num(l.monto_efectivo)}" /></label>
+        <label>Transferencia<input data-i="${i}" data-c="monto_transferencia" type="number" step="any" value="${num(l.monto_transferencia)}" /></label>` : ""}
+      ${verCarga ? `<label>IMSS patronal<input data-i="${i}" data-c="imss_patronal" type="number" step="any" value="${num(l.imss_patronal)}" /></label>
+        <label>ISN<input data-i="${i}" data-c="isn_estatal" type="number" step="any" value="${num(l.isn_estatal)}" /></label>` : ""}
+      <label class="nom-ancho">Nota<input data-i="${i}" data-c="notas" value="${esc(l.notas || "")}" /></label>
+      <div class="nom-ancho fila" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn sec chico" data-fin="${i}">${esFiniquito(l) ? "Quitar finiquito" : "Marcar finiquito"}</button>
+        <button type="button" class="btn sec chico" data-auto="${i}">Propina automática</button>
+        <button type="button" class="btn sec chico" data-quitar="${i}">Quitar de la semana</button>
+      </div>
+      <p class="sub nom-ancho" style="margin:0">Neto ${money(netoAPagar(l))} · el adelanto baja lo que se entrega, no el gasto.</p>
+    </div>`;
+  }
+
+  function engancharDias(cuerpo) {
+    cuerpo.querySelectorAll("[data-dia]").forEach((inp) => inp.addEventListener("change", () => {
+      borrador.propinas_diarias[inp.dataset.dia] = num(inp.value);
+      borrador.bolsaManual = false;
+      recalcular();
+      pintar();
+    }));
+    const bolsa = cuerpo.querySelector("#nom-bolsa");
+    if (bolsa) bolsa.addEventListener("change", () => {
+      borrador.propinas_bolsa_mxn = num(bolsa.value);
+      borrador.bolsaManual = true;
+      recalcular();
+      pintar();
+    });
+    [["#nom-ef", "propinas_efectivo_mxn"], ["#nom-tj", "propinas_tarjeta_mxn"], ["#nom-usd", "propinas_bolsa_usd"], ["#nom-com", "comision_propina"]].forEach(([sel, campo]) => {
+      const n = cuerpo.querySelector(sel);
+      if (n) n.addEventListener("change", () => { borrador[campo] = num(n.value); });
+    });
+    const tc = cuerpo.querySelector("#nom-tc");
+    if (tc) tc.addEventListener("change", () => { borrador.tipo_cambio_usd = tc.value === "" ? "" : num(tc.value); });
+  }
+
+  function engancharFilas(cuerpo) {
+    cuerpo.querySelectorAll("[data-abrir]").forEach((b) => b.addEventListener("click", () => {
+      const i = Number(b.dataset.abrir);
+      abierto = abierto === i ? null : i;
+      pintar();
+    }));
+    cuerpo.querySelectorAll("[data-c]").forEach((inp) => inp.addEventListener("change", () => cambiar(Number(inp.dataset.i), inp.dataset.c, inp.value)));
+    cuerpo.querySelectorAll("[data-fin]").forEach((b) => b.addEventListener("click", () => {
+      const l = borrador.lineas[Number(b.dataset.fin)];
+      l.tipo = esFiniquito(l) ? "normal" : "finiquito";
+      pintar();
+    }));
+    cuerpo.querySelectorAll("[data-auto]").forEach((b) => b.addEventListener("click", () => {
+      borrador.lineas[Number(b.dataset.auto)].propina_manual = false;
+      recalcular();
+      pintar();
+    }));
+    cuerpo.querySelectorAll("[data-quitar]").forEach((b) => b.addEventListener("click", () => {
+      borrador.lineas.splice(Number(b.dataset.quitar), 1);
+      abierto = null;
+      recalcular();
+      pintar();
+    }));
+  }
+
+  function cambiar(i, campo, valor) {
+    const l = borrador.lineas[i];
+    if (!l) return;
+    if (campo === "notas" || campo === "metodo_pago") l[campo] = valor;
+    else l[campo] = num(valor);
+    if (campo === "sueldo_base" || campo === "dias_trabajados" || campo === "ajuste") {
+      l.dias_trabajados = Math.max(0, Math.min(10, num(l.dias_trabajados)));
+      l.sueldo_bruto = sueldoPorDias(l.sueldo_base, l.dias_trabajados, l.ajuste);
+    }
+    if (campo === "sueldo_bruto") l.ajuste = ajusteParaBruto(l.sueldo_base, l.dias_trabajados, l.sueldo_bruto);
+    if (campo === "propinas_pagadas") l.propina_manual = true;
+    if (campo !== "propinas_pagadas") recalcular();
+    pintar();
+  }
+
+  function nuevaSemana() {
+    const hoy = semanaISO(new Date());
+    semana = hoy;
+    borrador = null;
+    const b = abrirBorrador();
+    if (!b.lineas.length) prefijarActivos();
+    recalcular();
+    pintar();
+  }
+
+  function agregarFila() {
+    const nombre = prompt("Nombre del empleado");
+    if (!nombre) return;
+    const e = (datos.empleados || []).find((x) => x.nombre === nombre.trim());
+    borrador.lineas.push(e ? lineaDeEmpleado(e) : lineaDeEmpleado({ nombre: nombre.trim(), sueldo_semanal_base: 0, puntos_propina: 0, horas_turno: 8 }));
+    recalcular();
+    pintar();
+  }
+
+  async function guardar(cuerpo) {
+    const msg = cuerpo.querySelector("#nom-msg");
+    try {
+      const id = await guardarSemana(borrador, borrador.lineas);
+      borrador.id = id;
+      datos = await cargarNomina();
+      borrador = null;
+      pintar();
+      const m = el.querySelector("#nom-msg");
+      if (m) m.innerHTML = `<div class="ok-box">Semana guardada.</div>`;
+    } catch (e) {
+      if (msg) msg.innerHTML = `<div class="error-box">No pude guardar: ${esc(e.message || e)}</div>`;
+    }
+  }
+
+  async function copiarResumen() {
+    const b = borrador;
+    const tot = totalesSemana(b.lineas);
+    const lineas = b.lineas.map((l) => `${l.empleado}: ${money(totalEmpleado(l))}${esFiniquito(l) ? " (finiquito)" : ""}`).join("\n");
+    const txt = `${etiquetaSemana(b.anio, b.semana_numero)}\nSueldos ${money(tot.sueldos)}\nPropinas ${money(tot.propinasMxn)}\nTotal ${money(tot.pagar)}\n\n${lineas}`;
+    try { await navigator.clipboard.writeText(txt); } catch (_) { prompt("Copia el resumen", txt); }
+  }
+
+  function pintarEmpleados(cuerpo) {
+    const xs = datos.empleados || [];
+    cuerpo.innerHTML = `
+      <div class="card">
+        <h2>Empleados</h2>
+        <p class="sub" style="margin-top:-6px">${esc(PUNTOS_REF)}.</p>
+        <div class="nom-emp-form">
+          <label class="campo"><span>Nombre</span><input id="e-nom" /></label>
+          <label class="campo"><span>Puesto</span><input id="e-pto" /></label>
+          <label class="campo"><span>Área</span><input id="e-area" placeholder="cocina, barra, piso…" /></label>
+          <label class="campo"><span>Sueldo semanal</span><input id="e-sue" type="number" step="any" /></label>
+          <label class="campo"><span>Puntos</span><input id="e-pts" type="number" step="any" value="0" /></label>
+          <label class="campo"><span>Horas</span><input id="e-hrs" type="number" step="any" value="8" /></label>
+        </div>
+        <button type="button" class="btn" id="e-add">Agregar empleado</button>
+        <div id="e-msg"></div>
+      </div>
+      <div class="card">
+        ${xs.length ? xs.map((e) => `<div class="nom-emp">
+          <div><b>${esc(e.nombre)}</b><span class="sub" style="display:block">${esc(e.puesto || "Sin puesto")} · ${esc(e.area || "sin área")}</span></div>
+          <div class="nom-emp-n"><b>${money(e.sueldo_semanal_base)}</b><span class="sub" style="display:block">${num(e.puntos_propina)} pts · ${e.activo === false ? "Inactivo" : "Activo"}</span></div>
+          <button type="button" class="btn sec chico" data-off="${esc(e.id)}">${e.activo === false ? "Reactivar" : "Desactivar"}</button>
+        </div>`).join("") : `<p class="sub" style="margin:0">Todavía no hay empleados en el catálogo.</p>`}
+      </div>`;
+    cuerpo.querySelector("#e-add").addEventListener("click", async () => {
+      try {
+        await guardarEmpleado({
+          nombre: cuerpo.querySelector("#e-nom").value,
+          puesto: cuerpo.querySelector("#e-pto").value,
+          area: cuerpo.querySelector("#e-area").value,
+          sueldo_semanal_base: cuerpo.querySelector("#e-sue").value,
+          puntos_propina: cuerpo.querySelector("#e-pts").value,
+          horas_turno: cuerpo.querySelector("#e-hrs").value,
+          activo: true,
+        });
+        datos = await cargarNomina();
+        pintar();
+      } catch (e) {
+        cuerpo.querySelector("#e-msg").innerHTML = `<div class="error-box">${esc(e.message || e)}</div>`;
+      }
+    });
+    cuerpo.querySelectorAll("[data-off]").forEach((b) => b.addEventListener("click", async () => {
+      const e = xs.find((x) => x.id === b.dataset.off);
+      if (!e) return;
+      await guardarEmpleado({ ...e, activo: e.activo === false });
+      datos = await cargarNomina();
+      pintar();
+    }));
+  }
+
+  function pintarAguinaldos(cuerpo) {
+    const xs = (datos.aguinaldos || []).filter((a) => Number(a.anio) === anioAg);
+    const total = xs.reduce((a, x) => a + num(x.monto), 0);
+    cuerpo.innerHTML = `
+      <div class="card">
+        <div class="fila" style="gap:8px;align-items:end">
+          <label class="campo" style="margin:0;width:120px"><span>Año</span><input id="ag-anio" type="number" value="${anioAg}" /></label>
+          <div><span class="sub">Total aguinaldos</span><div style="font-weight:800;font-size:22px">${money(total)}</div></div>
+        </div>
+        <p class="sub">El aguinaldo no entra al costo laboral de la semana.</p>
+        <div class="nom-emp-form">
+          <label class="campo"><span>Empleado</span><input id="ag-nom" /></label>
+          <label class="campo"><span>Monto</span><input id="ag-monto" type="number" step="any" /></label>
+        </div>
+        <button type="button" class="btn" id="ag-add">Agregar aguinaldo</button>
+      </div>
+      <div class="card">
+        ${xs.length ? xs.map((a) => `<div class="nom-emp">
+          <div><b>${esc(a.empleado)}</b><span class="sub">${esc(a.puesto || "")}</span></div>
+          <b>${money(a.monto)}</b>
+          <button type="button" class="pill ${a.pagado ? "ok" : ""}" data-pag="${esc(a.id)}">${a.pagado ? "Pagado" : "Pendiente"}</button>
+        </div>`).join("") : `<p class="sub" style="margin:0">No hay aguinaldos de ${anioAg}.</p>`}
+      </div>`;
+    cuerpo.querySelector("#ag-anio").addEventListener("change", (e) => { anioAg = Number(e.target.value) || 2026; pintar(); });
+    cuerpo.querySelector("#ag-add").addEventListener("click", async () => {
+      await guardarAguinaldo({ anio: anioAg, empleado: cuerpo.querySelector("#ag-nom").value, monto: cuerpo.querySelector("#ag-monto").value, pagado: false });
+      datos = await cargarNomina();
+      pintar();
+    });
+    cuerpo.querySelectorAll("[data-pag]").forEach((b) => b.addEventListener("click", async () => {
+      const a = xs.find((x) => x.id === b.dataset.pag);
+      if (!a) return;
+      await guardarAguinaldo({ ...a, pagado: !a.pagado, fecha_pago: !a.pagado ? isoLocal(new Date()) : null });
+      datos = await cargarNomina();
+      pintar();
+    }));
+  }
+
+  return () => { vivo = false; };
+}

@@ -4,7 +4,7 @@
 import * as plan from "./plan.js";
 import * as store from "./store.js";
 
-export const TAB_CLAVES = ["inicio", "capturar", "insumos", "mas"];
+export const TAB_CLAVES = ["inicio", "capturar", "insumos", "nomina", "mas"];
 
 // Quien no está aquí (owner, admin, gerente) o una base sin roles ve todo
 // lo que el plan permita. barista y ayudante no ven Inicio ni Capturar:
@@ -45,6 +45,7 @@ function tabPorPlan(clave) {
   if (clave === "capturar") return plan.ve("i.capturar");
   if (clave === "insumos") return plan.ve("insumos");
   if (clave === "inicio") return plan.ve("inicio");
+  if (clave === "nomina") return store.esDuenoOAdmin() && plan.ve("nomina");
   return false;
 }
 

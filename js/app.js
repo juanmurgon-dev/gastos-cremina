@@ -17,11 +17,12 @@ import * as inicio from "./views/inicio.js";
 import * as insumos from "./views/insumos.js";
 import * as capturar from "./views/capturar.js";
 import * as mas from "./views/mas.js";
+import * as nomina from "./views/nomina.js";
 
 // ⬇⬇ Al publicar una versión nueva: sube ESTE número, version.txt y el CACHE en sw.js.
 // Los tres tienen que decir la misma versión. Si version.txt y APP_VERSION
 // no coinciden, la app se recarga una vez en cada visita.
-export const APP_VERSION = "v3.412";
+export const APP_VERSION = "v3.413";
 export const APP_FECHA = "15 dic 2026";
 
 // El icono ya no es un emoji: lo dibuja `iconos.js`. Un emoji lo pinta el
@@ -33,6 +34,7 @@ const VISTAS = {
   inicio:    { mod: inicio,    ic: "inicio",    txt: "Inicio" },
   capturar:  { mod: capturar,  ic: "capturar",  txt: "Capturar" },
   insumos:   { mod: insumos,   ic: "insumos",   txt: "Insumos" },
+  nomina:    { mod: nomina,    ic: "nomina",    txt: "Nómina" },
   mas:       { mod: mas,       ic: "mas",       txt: "Más" },
 };
 
