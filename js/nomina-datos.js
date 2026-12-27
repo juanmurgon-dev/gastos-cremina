@@ -9,19 +9,18 @@ function faltaTabla(error) {
 }
 
 export async function cargarNomina() {
-  const [emp, per, lin, agu] = await Promise.all([
+  const [emp, per, lin] = await Promise.all([
     supabase.from("nomina_empleados").select("*").order("nombre"),
     supabase.from("nomina_periodos").select("*").order("periodo_inicio", { ascending: false }),
     supabase.from("nomina_lineas").select("*"),
-    supabase.from("nomina_aguinaldos").select("*").order("empleado"),
   ]);
-  const err = [emp, per, lin, agu].find((r) => r.error);
+  const err = [emp, per, lin].find((r) => r.error);
   if (err) {
     return {
       error: faltaTabla(err.error)
         ? "Falta correr la migración de nómina. Mientras tanto esta pantalla no puede guardar."
         : (err.error.message || "No pude leer la nómina."),
-      empleados: [], periodos: [], lineas: [], aguinaldos: [],
+      empleados: [], periodos: [], lineas: [],
     };
   }
   return {
@@ -29,7 +28,6 @@ export async function cargarNomina() {
     empleados: emp.data || [],
     periodos: per.data || [],
     lineas: lin.data || [],
-    aguinaldos: agu.data || [],
   };
 }
 
@@ -124,24 +122,4 @@ export async function guardarSemana(periodo, lineas) {
     if (error) throw error;
   }
   return id;
-}
-
-export async function guardarAguinaldo(fila) {
-  const row = {
-    anio: Number(fila.anio),
-    empleado: String(fila.empleado || "").trim(),
-    puesto: String(fila.puesto || ""),
-    monto: num(fila.monto),
-    pagado: !!fila.pagado,
-    fecha_pago: fila.pagado ? (fila.fecha_pago || null) : null,
-    notas: String(fila.notas || ""),
-  };
-  if (!row.empleado || !row.anio) throw new Error("Falta el empleado o el año.");
-  if (fila.id) {
-    const { error } = await supabase.from("nomina_aguinaldos").update(row).eq("id", fila.id);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await supabase.from("nomina_aguinaldos").insert(row);
-  if (error) throw error;
 }

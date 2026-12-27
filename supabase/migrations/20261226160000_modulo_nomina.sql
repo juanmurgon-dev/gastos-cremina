@@ -95,47 +95,14 @@ end $$;
 create unique index if not exists nomina_lineas_periodo_empleado_uidx
   on public.nomina_lineas (periodo_id, empleado);
 
--- ── Aguinaldos ────────────────────────────────────────────────
-create table if not exists public.nomina_aguinaldos (
-  id uuid primary key default gen_random_uuid(),
-  org_id uuid not null default public.mi_org() references public.orgs(id),
-  anio int not null,
-  empleado text not null,
-  puesto text not null default '',
-  monto numeric(14,2) not null default 0 check (monto >= 0),
-  pagado boolean not null default false,
-  fecha_pago date,
-  notas text not null default '',
-  creado_en timestamptz not null default now(),
-  unique (org_id, anio, empleado)
-);
-
-comment on table public.nomina_aguinaldos is
-  'Aguinaldo por empleado y año. Solo owner y admin del mismo restaurante.';
-
--- ── RLS: las cuatro tablas de nómina ──────────────────────────
+-- ── RLS: las tres tablas de nómina ────────────────────────────
 alter table public.nomina_empleados enable row level security;
-alter table public.nomina_aguinaldos enable row level security;
 alter table public.nomina_periodos enable row level security;
 alter table public.nomina_lineas enable row level security;
 
 drop policy if exists nomina_empleados_dueno on public.nomina_empleados;
 create policy nomina_empleados_dueno
   on public.nomina_empleados
-  for all
-  to authenticated
-  using (
-    org_id in (select public.mis_orgs())
-    and (select public.es_dueno_o_admin(org_id))
-  )
-  with check (
-    org_id in (select public.mis_orgs())
-    and (select public.es_dueno_o_admin(org_id))
-  );
-
-drop policy if exists nomina_aguinaldos_dueno on public.nomina_aguinaldos;
-create policy nomina_aguinaldos_dueno
-  on public.nomina_aguinaldos
   for all
   to authenticated
   using (
@@ -178,17 +145,14 @@ create policy nomina_lineas_dueno
   );
 
 revoke all on table public.nomina_empleados from public, anon;
-revoke all on table public.nomina_aguinaldos from public, anon;
 revoke all on table public.nomina_periodos from public, anon;
 revoke all on table public.nomina_lineas from public, anon;
 
 revoke truncate, references, trigger on table public.nomina_empleados from authenticated;
-revoke truncate, references, trigger on table public.nomina_aguinaldos from authenticated;
 revoke truncate, references, trigger on table public.nomina_periodos from authenticated;
 revoke truncate, references, trigger on table public.nomina_lineas from authenticated;
 
 grant select, insert, update, delete on table public.nomina_empleados to authenticated, service_role;
-grant select, insert, update, delete on table public.nomina_aguinaldos to authenticated, service_role;
 grant select, insert, update, delete on table public.nomina_periodos to authenticated, service_role;
 grant select, insert, update, delete on table public.nomina_lineas to authenticated, service_role;
 

@@ -8,7 +8,7 @@ import {
   repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
   totalEmpleado, totalesSemana,
 } from "../nomina-calculo.js";
-import { cargarNomina, guardarAguinaldo, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
+import { cargarNomina, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const DIA_LBL = { lun: "L", mar: "M", mie: "X", jue: "J", vie: "V", sab: "S", dom: "D" };
@@ -26,7 +26,6 @@ export function render(el) {
   let abierto = null; // empleado expandido
   let verCarga = false;
   let verDias = false;
-  let anioAg = 2026;
   let vivo = true;
 
   el.innerHTML = `<div class="vacio">Cargando nómina…</div>`;
@@ -44,7 +43,6 @@ export function render(el) {
       <div class="segmented" id="nom-sub">
         <button type="button" data-s="calculo">Cálculo semanal</button>
         <button type="button" data-s="empleados">Empleados</button>
-        <button type="button" data-s="aguinaldos">Aguinaldos</button>
       </div>
       <div id="nom-cuerpo"></div>`;
     el.querySelectorAll("#nom-sub button").forEach((b) => {
@@ -57,7 +55,6 @@ export function render(el) {
       return;
     }
     if (sub === "empleados") return pintarEmpleados(cuerpo);
-    if (sub === "aguinaldos") return pintarAguinaldos(cuerpo);
     pintarCalculo(cuerpo);
   }
 
@@ -171,7 +168,7 @@ export function render(el) {
     const opciones = opcionesSemana();
     cuerpo.innerHTML = `
       <div class="card nom-barra">
-        <label class="campo" style="margin:0;flex:1;min-width:0">
+        <label class="campo nom-semana" style="margin:0">
           <span>Semana</span>
           <select id="nom-semana">${opciones}</select>
         </label>
@@ -187,7 +184,7 @@ export function render(el) {
         ${kpi("Gran total semana", money(tot.pagar), "Neto a pagar + propinas. La propina no es gasto.")}
         ${kpi("Costo laboral", pct == null ? "—" : Math.round(pct) + "%", sem.texto, sem.clase)}
       </div>
-      <p class="sub nom-nota">Costo laboral = nómina ordinaria + carga patronal, entre la venta sin IVA de la semana. Finiquitos ${money(tot.finiquitos)} y aguinaldos van aparte. ${tot.empleados} empleados.</p>
+      <p class="sub nom-nota">Costo laboral = nómina ordinaria + carga patronal, entre la venta sin IVA. Finiquitos ${money(tot.finiquitos)} van aparte. ${tot.empleados} empleados.</p>
 
       <div class="card">
         <div class="nom-areas">${areas.map((a) => `
@@ -492,44 +489,6 @@ export function render(el) {
       const e = xs.find((x) => x.id === b.dataset.off);
       if (!e) return;
       await guardarEmpleado({ ...e, activo: e.activo === false });
-      datos = await cargarNomina();
-      pintar();
-    }));
-  }
-
-  function pintarAguinaldos(cuerpo) {
-    const xs = (datos.aguinaldos || []).filter((a) => Number(a.anio) === anioAg);
-    const total = xs.reduce((a, x) => a + num(x.monto), 0);
-    cuerpo.innerHTML = `
-      <div class="card">
-        <div class="fila" style="gap:8px;align-items:end">
-          <label class="campo" style="margin:0;width:120px"><span>Año</span><input id="ag-anio" type="number" value="${anioAg}" /></label>
-          <div><span class="sub">Total aguinaldos</span><div style="font-weight:800;font-size:22px">${money(total)}</div></div>
-        </div>
-        <p class="sub">El aguinaldo no entra al costo laboral de la semana.</p>
-        <div class="nom-emp-form">
-          <label class="campo"><span>Empleado</span><input id="ag-nom" /></label>
-          <label class="campo"><span>Monto</span><input id="ag-monto" type="number" step="any" /></label>
-        </div>
-        <button type="button" class="btn" id="ag-add">Agregar aguinaldo</button>
-      </div>
-      <div class="card">
-        ${xs.length ? xs.map((a) => `<div class="nom-emp">
-          <div><b>${esc(a.empleado)}</b><span class="sub">${esc(a.puesto || "")}</span></div>
-          <b>${money(a.monto)}</b>
-          <button type="button" class="pill ${a.pagado ? "ok" : ""}" data-pag="${esc(a.id)}">${a.pagado ? "Pagado" : "Pendiente"}</button>
-        </div>`).join("") : `<p class="sub" style="margin:0">No hay aguinaldos de ${anioAg}.</p>`}
-      </div>`;
-    cuerpo.querySelector("#ag-anio").addEventListener("change", (e) => { anioAg = Number(e.target.value) || 2026; pintar(); });
-    cuerpo.querySelector("#ag-add").addEventListener("click", async () => {
-      await guardarAguinaldo({ anio: anioAg, empleado: cuerpo.querySelector("#ag-nom").value, monto: cuerpo.querySelector("#ag-monto").value, pagado: false });
-      datos = await cargarNomina();
-      pintar();
-    });
-    cuerpo.querySelectorAll("[data-pag]").forEach((b) => b.addEventListener("click", async () => {
-      const a = xs.find((x) => x.id === b.dataset.pag);
-      if (!a) return;
-      await guardarAguinaldo({ ...a, pagado: !a.pagado, fecha_pago: !a.pagado ? isoLocal(new Date()) : null });
       datos = await cargarNomina();
       pintar();
     }));

@@ -674,6 +674,8 @@ img, svg, video, canvas { max-width: 100%; }
 /* ── Nómina ────────────────────────────────────────────────── */
 .nom-barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .nom-barra .btn { width: auto; }
+.nom-semana { flex: 1 1 220px; min-width: 0; }
+.nom-semana select { width: 100%; }
 .nom-estado { border: 0; cursor: pointer; height: 32px; }
 .nom-estado.pagado { background: var(--success-100); color: var(--success-700); }
 .nom-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
@@ -718,6 +720,8 @@ img, svg, video, canvas { max-width: 100%; }
   .nom-tabla { display: none; }
   .nom-cards { display: block; }
   .nom-dias { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .nom-semana { flex: 1 1 100%; width: 100%; }
+  .nom-semana select { width: 100%; max-width: 100%; }
 }
 @media (min-width: 701px) {
   .nom-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
