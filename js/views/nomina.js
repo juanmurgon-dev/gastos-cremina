@@ -5,7 +5,7 @@ import { money } from "../store.js";
 import {
   ajusteParaBruto, AREAS_NOMINA, areaNomina, avisoBorrarEmpleado, bolsaAlAbrir, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito, nombreArea,
   etiquetaSemana, isoLocal, laborPct, lunesDeSemana, netoAPagar, num,
-  repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
+  puntosTotales, repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
   totalEmpleado, totalesSemana,
 } from "../nomina-calculo.js";
 import { borrarEmpleado, cargarNomina, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
@@ -19,13 +19,12 @@ export function render(el) {
     el.innerHTML = `<div class="card"><h2>Nómina</h2><p class="sub" style="margin:0">Esta pantalla es solo para owner y admin.</p></div>`;
     return null;
   }
-  let sub = "calculo";
+  let sub = "nomina";
   let datos = null;
   let semana = null; // { anio, semana }
   let borrador = null;
   let abierto = null; // empleado expandido
   let verCarga = false;
-  let verDias = false;
   let avisoEmp = "";
   let vivo = true;
 
@@ -42,7 +41,8 @@ export function render(el) {
         </div>
       </div>
       <div class="segmented" id="nom-sub">
-        <button type="button" data-s="calculo">Cálculo semanal</button>
+        <button type="button" data-s="nomina">Nómina</button>
+        <button type="button" data-s="propinas">Propinas</button>
         <button type="button" data-s="empleados">Empleados</button>
       </div>
       <div id="nom-cuerpo"></div>`;
@@ -56,7 +56,8 @@ export function render(el) {
       return;
     }
     if (sub === "empleados") return pintarEmpleados(cuerpo);
-    pintarCalculo(cuerpo);
+    if (sub === "propinas") return pintarPropinas(cuerpo);
+    pintarNomina(cuerpo);
   }
 
   function periodosOrden() {
@@ -151,92 +152,20 @@ export function render(el) {
     return cortes.reduce((a, c) => a + num(c.propinas != null ? c.propinas : c.propina_tarjeta), 0);
   }
 
-  function pintarCalculo(cuerpo) {
-    const b = abrirBorrador();
-    const tot = totalesSemana(b.lineas);
-    const pts = resumenPuntos(b.lineas, b.propinas_bolsa_mxn);
-    const venta = ventaNetaSemana(b);
-    const pct = laborPct(tot.sueldos + tot.carga, venta);
-    const sem = semaforoLabor(pct);
-    const prev = semanaAnterior(b);
-    const prevTot = prev ? totalesSemana(lineasDe(prev)) : null;
-    const delta = prevTot && prevTot.sueldos > 0 ? (tot.sueldos - prevTot.sueldos) / prevTot.sueldos : null;
-    const repartido = b.lineas.reduce((a, l) => a + num(l.propinas_pagadas), 0);
-    const cuadra = Math.abs(repartido - num(b.propinas_bolsa_mxn)) <= 1;
-    const parrot = propinaTarjetaCortes(b);
-    const tarjeta = num(b.propinas_tarjeta_mxn);
-    const areas = desgloseArea(b.lineas, venta);
-
-    const opciones = opcionesSemana();
-    cuerpo.innerHTML = `
-      <div class="card nom-barra">
+  function barraSemana(b) {
+    return `<div class="card nom-barra">
         <label class="campo nom-semana" style="margin:0">
           <span>Semana</span>
-          <select id="nom-semana">${opciones}</select>
+          <select id="nom-semana">${opcionesSemana()}</select>
         </label>
         <button type="button" class="btn sec chico" id="nom-nueva">+ Nueva semana</button>
         <button type="button" class="pill nom-estado ${b.estado === "pagado" ? "pagado" : ""}" id="nom-estado">${b.estado === "pagado" ? "Pagado" : "Abierto"}</button>
         <button type="button" class="btn chico" id="nom-guardar">Guardar semana</button>
       </div>
-      <div id="nom-msg"></div>
+      <div id="nom-msg"></div>`;
+  }
 
-      <div class="nom-kpis">
-        ${kpi("Total sueldos", money(tot.sueldos), delta == null ? "Sin semana anterior" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta * 100))}% vs semana pasada`)}
-        ${kpi("Bolsa de propinas", money(b.propinas_bolsa_mxn), `Valor por punto ${money(pts.valorPorPunto)} · ${pts.totalPuntos.toFixed(1)} pts`)}
-        ${kpi("Gran total semana", money(tot.pagar), "Neto a pagar + propinas. La propina no es gasto.")}
-        ${kpi("Costo laboral", pct == null ? "—" : Math.round(pct) + "%", sem.texto, sem.clase)}
-      </div>
-      <p class="sub nom-nota">Costo laboral = nómina ordinaria + carga patronal, entre la venta sin IVA. Finiquitos ${money(tot.finiquitos)} van aparte. ${tot.empleados} empleados.</p>
-
-      <div class="card">
-        <div class="nom-areas">${areas.map((a) => `
-          <div class="nom-area"><span>${esc(a.area)}</span><b>${money(a.monto)}</b><span class="sub">${a.pct == null ? "—" : a.pct.toFixed(1) + "%"}</span></div>`).join("")}</div>
-      </div>
-
-      <div class="card">
-        <h2 style="margin:0 0 8px">Propinas</h2>
-        <div class="nom-bolsas">
-          <label class="campo"><span>Bolsa MXN</span><input id="nom-bolsa" type="number" inputmode="decimal" step="any" value="${num(b.propinas_bolsa_mxn)}" /></label>
-          <label class="campo"><span>Bolsa USD</span><input id="nom-usd" type="number" inputmode="decimal" step="any" value="${num(b.propinas_bolsa_usd) || ""}" /></label>
-        </div>
-        <button type="button" class="nom-desglose" id="nom-ver-dias">${verDias ? "Ocultar desglose" : "Desglose diario (Lun–Dom)"}</button>
-        ${verDias ? `<div class="nom-dias">${DIAS_TIP.map((k) => `
-          <label><span>${DIA_LBL[k]}</span><input data-dia="${k}" type="number" inputmode="decimal" min="0" step="any" value="${num(b.propinas_diarias[k]) || ""}" /></label>`).join("")}</div>
-          <div class="nom-bolsas" style="margin-top:8px">
-            <label class="campo"><span>Efectivo</span><input id="nom-ef" type="number" step="any" value="${num(b.propinas_efectivo_mxn) || ""}" /></label>
-            <label class="campo"><span>Tarjeta</span><input id="nom-tj" type="number" step="any" value="${num(b.propinas_tarjeta_mxn) || ""}" /></label>
-            <label class="campo"><span>Comisión</span><input id="nom-com" type="number" step="any" value="${num(b.comision_propina) || ""}" /></label>
-            <label class="campo"><span>Tipo de cambio</span><input id="nom-tc" type="number" step="any" placeholder="Vacío: el dólar se reparte en dólares" value="${b.tipo_cambio_usd === "" ? "" : b.tipo_cambio_usd}" /></label>
-          </div>` : ""}
-        <div class="nom-badges">
-          <span class="pill ${cuadra ? "ok" : "mal"}">${cuadra ? "Lo repartido cuadra con la bolsa" : "Lo repartido no cuadra con la bolsa"}</span>
-          ${parrot == null
-            ? `<span class="pill">Sin propina de tarjeta en los cortes de esta semana</span>`
-            : Math.abs(parrot - tarjeta) <= 1
-              ? `<span class="pill ok">La tarjeta cuadra con los cortes</span>`
-              : `<span class="pill ojo">Tarjeta ${money(tarjeta)} · cortes ${money(parrot)}</span>`}
-        </div>
-        <p class="sub" style="margin:8px 0 0">Reparto automático de propinas listo. Hoy se captura a mano el día y el sistema reparte por puntos. ${esc(PUNTOS_REF)}.</p>
-      </div>
-
-      <div class="card nom-tabla-caja">
-        <div class="nom-tabla">
-          ${b.lineas.map((l, i) => filaHtml(l, i)).join("")}
-        </div>
-        <div class="nom-cards">${b.lineas.map((l, i) => tarjetaHtml(l, i)).join("")}</div>
-        <div class="nom-pie">
-          <b>Total</b>
-          <span>${money(tot.neto)} neto</span>
-          <span>${money(tot.propinasMxn)} propinas</span>
-          <span>${money(tot.pagar)}</span>
-        </div>
-        <div class="fila" style="gap:8px;margin-top:12px;flex-wrap:wrap">
-          <button type="button" class="btn sec" id="nom-add" style="flex:1">Agregar empleado</button>
-          <button type="button" class="btn sec" id="nom-copiar" style="flex:1">Copiar resumen</button>
-        </div>
-        <label class="nom-toggle"><input type="checkbox" id="nom-carga" ${verCarga ? "checked" : ""} /> Mostrar carga patronal / IMSS</label>
-      </div>`;
-
+  function engancharSemana(cuerpo, b) {
     cuerpo.querySelector("#nom-semana").addEventListener("change", (e) => {
       const [anio, sem] = e.target.value.split("-").map(Number);
       semana = { anio, semana: sem };
@@ -250,10 +179,102 @@ export function render(el) {
       pintar();
     });
     cuerpo.querySelector("#nom-guardar").addEventListener("click", () => guardar(cuerpo));
-    cuerpo.querySelector("#nom-ver-dias").addEventListener("click", () => { verDias = !verDias; pintar(); });
+  }
+
+  function pintarNomina(cuerpo) {
+    const b = abrirBorrador();
+    const tot = totalesSemana(b.lineas);
+    const pts = resumenPuntos(b.lineas, b.propinas_bolsa_mxn);
+    const venta = ventaNetaSemana(b);
+    const pct = laborPct(tot.sueldos + tot.carga, venta);
+    const sem = semaforoLabor(pct);
+    const prev = semanaAnterior(b);
+    const prevTot = prev ? totalesSemana(lineasDe(prev)) : null;
+    const delta = prevTot && prevTot.sueldos > 0 ? (tot.sueldos - prevTot.sueldos) / prevTot.sueldos : null;
+    const areas = desgloseArea(b.lineas, venta);
+
+    cuerpo.innerHTML = `
+      ${barraSemana(b)}
+      <div class="nom-kpis">
+        ${kpi("Total sueldos", money(tot.sueldos), delta == null ? "Sin semana anterior" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta * 100))}% vs semana pasada`)}
+        ${kpi("Bolsa de propinas", money(b.propinas_bolsa_mxn), `Valor por punto ${money(pts.valorPorPunto)} · ${pts.totalPuntos.toFixed(1)} pts`)}
+        ${kpi("Gran total semana", money(tot.pagar), "Neto a pagar + propinas. La propina no es gasto.")}
+        ${kpi("Costo laboral", pct == null ? "—" : Math.round(pct) + "%", sem.texto, sem.clase)}
+      </div>
+      <p class="sub nom-nota">Costo laboral = nómina ordinaria + carga patronal, entre la venta sin IVA. Finiquitos ${money(tot.finiquitos)} van aparte. ${tot.empleados} empleados.</p>
+      <div class="card">
+        <div class="nom-areas">${areas.map((a) => `
+          <div class="nom-area"><span>${esc(a.area)}</span><b>${money(a.monto)}</b><span class="sub">${a.pct == null ? "—" : a.pct.toFixed(1) + "%"}</span></div>`).join("")}</div>
+      </div>
+      <div class="card nom-tabla-caja">
+        <div class="nom-tabla">${b.lineas.map((l, i) => filaNomina(l, i)).join("")}</div>
+        <div class="nom-cards">${b.lineas.map((l, i) => tarjetaNomina(l, i)).join("")}</div>
+        <div class="nom-pie">
+          <b>Total</b>
+          <span>${money(tot.neto)} neto</span>
+          <span>${money(tot.propinasMxn)} propinas</span>
+          <span>${money(tot.pagar)}</span>
+        </div>
+        <div class="fila" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn sec" id="nom-add" style="flex:1">Agregar empleado</button>
+          <button type="button" class="btn sec" id="nom-copiar" style="flex:1">Copiar resumen</button>
+        </div>
+        <label class="nom-toggle"><input type="checkbox" id="nom-carga" ${verCarga ? "checked" : ""} /> Mostrar carga patronal / IMSS</label>
+      </div>`;
+
+    engancharSemana(cuerpo, b);
     cuerpo.querySelector("#nom-carga").addEventListener("change", (e) => { verCarga = e.target.checked; pintar(); });
     cuerpo.querySelector("#nom-add").addEventListener("click", agregarFila);
     cuerpo.querySelector("#nom-copiar").addEventListener("click", copiarResumen);
+    engancharFilas(cuerpo);
+  }
+
+  function pintarPropinas(cuerpo) {
+    const b = abrirBorrador();
+    const pts = resumenPuntos(b.lineas, b.propinas_bolsa_mxn);
+    const repartido = b.lineas.reduce((a, l) => a + num(l.propinas_pagadas), 0);
+    const cuadra = Math.abs(repartido - num(b.propinas_bolsa_mxn)) <= 1;
+    const parrot = propinaTarjetaCortes(b);
+    const tarjeta = num(b.propinas_tarjeta_mxn);
+
+    cuerpo.innerHTML = `
+      ${barraSemana(b)}
+      <div class="nom-kpis">
+        ${kpi("Bolsa MXN", money(b.propinas_bolsa_mxn), "Se reparte por puntos")}
+        ${kpi("Bolsa USD", money(b.propinas_bolsa_usd), "Si no hay tipo de cambio, se reparte en dólares")}
+        ${kpi("Total puntos", pts.totalPuntos.toFixed(1), "Días × horas × puntos")}
+        ${kpi("Valor por punto", money(pts.valorPorPunto), "$ / pt")}
+      </div>
+      <div class="card">
+        <div class="nom-bolsas">
+          <label class="campo"><span>Bolsa MXN</span><input id="nom-bolsa" type="number" inputmode="decimal" step="any" value="${num(b.propinas_bolsa_mxn)}" /></label>
+          <label class="campo"><span>Bolsa USD</span><input id="nom-usd" type="number" inputmode="decimal" step="any" value="${num(b.propinas_bolsa_usd) || ""}" /></label>
+        </div>
+        <p class="sub" style="margin:0 0 6px">Desglose diario (Lun–Dom)</p>
+        <div class="nom-dias">${DIAS_TIP.map((k) => `
+          <label><span>${DIA_LBL[k]}</span><input data-dia="${k}" type="number" inputmode="decimal" min="0" step="any" value="${num(b.propinas_diarias[k]) || ""}" /></label>`).join("")}</div>
+        <div class="nom-bolsas" style="margin-top:8px">
+          <label class="campo"><span>Efectivo</span><input id="nom-ef" type="number" step="any" value="${num(b.propinas_efectivo_mxn) || ""}" /></label>
+          <label class="campo"><span>Tarjeta</span><input id="nom-tj" type="number" step="any" value="${num(b.propinas_tarjeta_mxn) || ""}" /></label>
+          <label class="campo"><span>Comisión</span><input id="nom-com" type="number" step="any" value="${num(b.comision_propina) || ""}" /></label>
+          <label class="campo"><span>Tipo de cambio</span><input id="nom-tc" type="number" step="any" placeholder="Vacío: el dólar se reparte en dólares" value="${b.tipo_cambio_usd === "" ? "" : b.tipo_cambio_usd}" /></label>
+        </div>
+        <div class="nom-badges">
+          <span class="pill ${cuadra ? "ok" : "mal"}">${cuadra ? "Lo repartido cuadra con la bolsa" : "Lo repartido no cuadra con la bolsa"}</span>
+          ${parrot == null
+            ? `<span class="pill">Sin propina de tarjeta en los cortes de esta semana</span>`
+            : Math.abs(parrot - tarjeta) <= 1
+              ? `<span class="pill ok">La tarjeta cuadra con los cortes</span>`
+              : `<span class="pill ojo">Tarjeta ${money(tarjeta)} · cortes ${money(parrot)}</span>`}
+        </div>
+        <p class="sub" style="margin:8px 0 0">${esc(PUNTOS_REF)}.</p>
+      </div>
+      <div class="card">
+        <div class="nom-tabla">${b.lineas.map((l, i) => filaPropina(l, i)).join("")}</div>
+        <div class="nom-cards">${b.lineas.map((l, i) => tarjetaPropina(l, i)).join("")}</div>
+      </div>`;
+
+    engancharSemana(cuerpo, b);
     engancharDias(cuerpo);
     engancharFilas(cuerpo);
   }
@@ -287,38 +308,64 @@ export function render(el) {
     return periodoDe(anio, sem);
   }
 
-  function filaHtml(l, i) {
+  function filaNomina(l, i) {
     const fin = esFiniquito(l);
     return `<div class="nom-bloque">
       <div class="nom-fila-cab">
-        <span><b>${esc(l.empleado)}</b> <i class="nom-puesto">${esc(l.puesto || "—")}</i>${fin ? ` <i class="nom-fin">FINIQUITO</i>` : ""}${l.propina_manual ? ` <i class="nom-puesto">a mano</i>` : ""}</span>
+        <span><b>${esc(l.empleado)}</b> <i class="nom-puesto">${esc(l.puesto || "—")}</i>${fin ? ` <i class="nom-fin">FINIQUITO</i>` : ""}</span>
         <b>${money(totalEmpleado(l))}</b>
       </div>
-      <div class="nom-card-grid nom-fila-campos">
+      <div class="nom-card-grid nom-nomina-campos">
         <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
-        <label>Horas<input data-i="${i}" data-c="horas_turno" type="number" step="any" value="${num(l.horas_turno) || 8}" /></label>
-        <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" step="any" value="${num(l.puntos_propina)}" /></label>
         <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" step="any" value="${num(l.sueldo_bruto)}" /></label>
-        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" step="any" value="${num(l.propinas_pagadas)}" /></label>
+        <div class="nom-badge"><span>Propina</span><b>${money(l.propinas_pagadas)}</b></div>
       </div>
       <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar" : "Ajuste, pago y notas"}</button>
       ${abierto === i ? detalleHtml(l, i) : ""}
     </div>`;
   }
 
-  function tarjetaHtml(l, i) {
+  function tarjetaNomina(l, i) {
     return `<article class="nom-card">
       <header><b>${esc(l.empleado)}</b><i class="nom-puesto">${esc(l.puesto || "—")}</i>${esFiniquito(l) ? `<i class="nom-fin">FINIQUITO</i>` : ""}</header>
-      <div class="nom-card-grid">
+      <div class="nom-card-grid nom-nomina-campos">
         <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" inputmode="decimal" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
-        <label>Horas<input data-i="${i}" data-c="horas_turno" type="number" inputmode="decimal" step="any" value="${num(l.horas_turno) || 8}" /></label>
-        <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" inputmode="decimal" step="any" value="${num(l.puntos_propina)}" /></label>
         <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" inputmode="decimal" step="any" value="${num(l.sueldo_bruto)}" /></label>
-        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" inputmode="decimal" step="any" value="${num(l.propinas_pagadas)}" /></label>
+        <div class="nom-badge"><span>Propina</span><b>${money(l.propinas_pagadas)}</b></div>
         <div class="nom-total"><span>Total</span><b>${money(totalEmpleado(l))}</b></div>
       </div>
       <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar detalle" : "Ajuste, pago y notas"}</button>
       ${abierto === i ? detalleHtml(l, i) : ""}
+    </article>`;
+  }
+
+  function filaPropina(l, i) {
+    return `<div class="nom-bloque">
+      <div class="nom-fila-cab">
+        <span><b>${esc(l.empleado)}</b> <i class="nom-puesto">${esc(l.puesto || "—")}</i>${l.propina_manual ? ` <i class="nom-puesto">a mano</i>` : ""}</span>
+        <span class="sub">${puntosTotales(l).toFixed(1)} pts emp</span>
+      </div>
+      <div class="nom-card-grid nom-propina-campos">
+        <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
+        <label>Horas<input data-i="${i}" data-c="horas_turno" type="number" step="any" value="${num(l.horas_turno) || 8}" /></label>
+        <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" step="any" value="${num(l.puntos_propina)}" /></label>
+        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" step="any" value="${num(l.propinas_pagadas)}" /></label>
+      </div>
+      ${l.propina_manual ? `<button type="button" class="btn sec chico" data-auto="${i}">Auto</button>` : ""}
+    </div>`;
+  }
+
+  function tarjetaPropina(l, i) {
+    return `<article class="nom-card">
+      <header><b>${esc(l.empleado)}</b><i class="nom-puesto">${esc(l.puesto || "—")}</i>${l.propina_manual ? `<i class="nom-puesto">a mano</i>` : ""}</header>
+      <div class="nom-card-grid">
+        <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" inputmode="decimal" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
+        <label>Horas<input data-i="${i}" data-c="horas_turno" type="number" inputmode="decimal" step="any" value="${num(l.horas_turno) || 8}" /></label>
+        <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" inputmode="decimal" step="any" value="${num(l.puntos_propina)}" /></label>
+        <div class="nom-badge"><span>Pts emp</span><b>${puntosTotales(l).toFixed(1)}</b></div>
+        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" inputmode="decimal" step="any" value="${num(l.propinas_pagadas)}" /></label>
+      </div>
+      ${l.propina_manual ? `<button type="button" class="btn sec chico" data-auto="${i}">Auto</button>` : ""}
     </article>`;
   }
 
@@ -339,8 +386,7 @@ export function render(el) {
       <label class="nom-ancho">Nota<input data-i="${i}" data-c="notas" value="${esc(l.notas || "")}" /></label>
       <div class="nom-ancho fila" style="gap:8px;flex-wrap:wrap">
         <button type="button" class="btn sec chico" data-fin="${i}">${esFiniquito(l) ? "Quitar finiquito" : "Marcar finiquito"}</button>
-        <button type="button" class="btn sec chico" data-auto="${i}">Propina automática</button>
-        <button type="button" class="btn sec chico" data-quitar="${i}">Quitar de la semana</button>
+        <button type="button" class="btn sec chico" data-quitar="${i}">Quitar de esta semana</button>
       </div>
       <p class="sub nom-ancho" style="margin:0">Neto ${money(netoAPagar(l))} · el adelanto baja lo que se entrega, no el gasto.</p>
     </div>`;
