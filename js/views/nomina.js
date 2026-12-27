@@ -194,18 +194,19 @@ export function render(el) {
       </div>
 
       <div class="card">
-        <button type="button" class="nom-desglose" id="nom-ver-dias">${verDias ? "Ocultar" : "Desglose diario de propinas (Lun–Dom)"}</button>
+        <h2 style="margin:0 0 8px">Propinas</h2>
+        <div class="nom-bolsas">
+          <label class="campo"><span>Bolsa MXN</span><input id="nom-bolsa" type="number" inputmode="decimal" step="any" value="${num(b.propinas_bolsa_mxn)}" /></label>
+          <label class="campo"><span>Bolsa USD</span><input id="nom-usd" type="number" inputmode="decimal" step="any" value="${num(b.propinas_bolsa_usd) || ""}" /></label>
+        </div>
+        <button type="button" class="nom-desglose" id="nom-ver-dias">${verDias ? "Ocultar desglose" : "Desglose diario (Lun–Dom)"}</button>
         ${verDias ? `<div class="nom-dias">${DIAS_TIP.map((k) => `
           <label><span>${DIA_LBL[k]}</span><input data-dia="${k}" type="number" inputmode="decimal" min="0" step="any" value="${num(b.propinas_diarias[k]) || ""}" /></label>`).join("")}</div>
-          <div class="fila" style="gap:8px;margin-top:8px">
-            <label class="campo" style="flex:1;margin:0"><span>Bolsa MXN</span><input id="nom-bolsa" type="number" step="any" value="${num(b.propinas_bolsa_mxn)}" /></label>
-            <label class="campo" style="flex:1;margin:0"><span>Efectivo</span><input id="nom-ef" type="number" step="any" value="${num(b.propinas_efectivo_mxn) || ""}" /></label>
-            <label class="campo" style="flex:1;margin:0"><span>Tarjeta</span><input id="nom-tj" type="number" step="any" value="${num(b.propinas_tarjeta_mxn) || ""}" /></label>
-          </div>
-          <div class="fila" style="gap:8px">
-            <label class="campo" style="flex:1;margin:0"><span>Bolsa USD</span><input id="nom-usd" type="number" step="any" value="${num(b.propinas_bolsa_usd) || ""}" /></label>
-            <label class="campo" style="flex:1;margin:0"><span>Tipo de cambio</span><input id="nom-tc" type="number" step="any" placeholder="Si va vacío, el dólar se reparte en dólares" value="${b.tipo_cambio_usd === "" ? "" : b.tipo_cambio_usd}" /></label>
-            <label class="campo" style="flex:1;margin:0"><span>Comisión</span><input id="nom-com" type="number" step="any" value="${num(b.comision_propina) || ""}" /></label>
+          <div class="nom-bolsas" style="margin-top:8px">
+            <label class="campo"><span>Efectivo</span><input id="nom-ef" type="number" step="any" value="${num(b.propinas_efectivo_mxn) || ""}" /></label>
+            <label class="campo"><span>Tarjeta</span><input id="nom-tj" type="number" step="any" value="${num(b.propinas_tarjeta_mxn) || ""}" /></label>
+            <label class="campo"><span>Comisión</span><input id="nom-com" type="number" step="any" value="${num(b.comision_propina) || ""}" /></label>
+            <label class="campo"><span>Tipo de cambio</span><input id="nom-tc" type="number" step="any" placeholder="Vacío: el dólar se reparte en dólares" value="${b.tipo_cambio_usd === "" ? "" : b.tipo_cambio_usd}" /></label>
           </div>` : ""}
         <div class="nom-badges">
           <span class="pill ${cuadra ? "ok" : "mal"}">${cuadra ? "Lo repartido cuadra con la bolsa" : "Lo repartido no cuadra con la bolsa"}</span>
@@ -219,8 +220,7 @@ export function render(el) {
       </div>
 
       <div class="card nom-tabla-caja">
-        <div class="nom-tabla" role="table">
-          <div class="nom-tr nom-th" role="row"><span>Empleado</span><span>Días</span><span>Sueldo</span><span>Propina</span><span>Total</span></div>
+        <div class="nom-tabla">
           ${b.lineas.map((l, i) => filaHtml(l, i)).join("")}
         </div>
         <div class="nom-cards">${b.lineas.map((l, i) => tarjetaHtml(l, i)).join("")}</div>
@@ -290,13 +290,18 @@ export function render(el) {
   function filaHtml(l, i) {
     const fin = esFiniquito(l);
     return `<div class="nom-bloque">
-      <div class="nom-tr" role="row">
-        <span><b>${esc(l.empleado)}</b> <i class="nom-puesto">${esc(l.puesto || "—")}</i>${fin ? ` <i class="nom-fin">FINIQUITO</i>` : ""}</span>
-        <span>${num(l.dias_trabajados)} d · ${num(l.horas_turno) || 8} h · ${num(l.puntos_propina)} pt</span>
-        <span>${money(l.sueldo_bruto)}</span>
-        <span>${money(l.propinas_pagadas)}${l.propina_manual ? " · a mano" : ""}</span>
-        <span><b>${money(totalEmpleado(l))}</b> <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar" : "Detalle"}</button></span>
+      <div class="nom-fila-cab">
+        <span><b>${esc(l.empleado)}</b> <i class="nom-puesto">${esc(l.puesto || "—")}</i>${fin ? ` <i class="nom-fin">FINIQUITO</i>` : ""}${l.propina_manual ? ` <i class="nom-puesto">a mano</i>` : ""}</span>
+        <b>${money(totalEmpleado(l))}</b>
       </div>
+      <div class="nom-card-grid nom-fila-campos">
+        <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
+        <label>Horas<input data-i="${i}" data-c="horas_turno" type="number" step="any" value="${num(l.horas_turno) || 8}" /></label>
+        <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" step="any" value="${num(l.puntos_propina)}" /></label>
+        <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" step="any" value="${num(l.sueldo_bruto)}" /></label>
+        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" step="any" value="${num(l.propinas_pagadas)}" /></label>
+      </div>
+      <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar" : "Ajuste, pago y notas"}</button>
       ${abierto === i ? detalleHtml(l, i) : ""}
     </div>`;
   }
@@ -305,10 +310,12 @@ export function render(el) {
     return `<article class="nom-card">
       <header><b>${esc(l.empleado)}</b><i class="nom-puesto">${esc(l.puesto || "—")}</i>${esFiniquito(l) ? `<i class="nom-fin">FINIQUITO</i>` : ""}</header>
       <div class="nom-card-grid">
-        <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
-        <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" step="any" value="${num(l.sueldo_bruto)}" /></label>
-        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" step="any" value="${num(l.propinas_pagadas)}" /></label>
-        <label>Total<b>${money(totalEmpleado(l))}</b></label>
+        <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" inputmode="decimal" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
+        <label>Horas<input data-i="${i}" data-c="horas_turno" type="number" inputmode="decimal" step="any" value="${num(l.horas_turno) || 8}" /></label>
+        <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" inputmode="decimal" step="any" value="${num(l.puntos_propina)}" /></label>
+        <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" inputmode="decimal" step="any" value="${num(l.sueldo_bruto)}" /></label>
+        <label>Propina<input data-i="${i}" data-c="propinas_pagadas" type="number" inputmode="decimal" step="any" value="${num(l.propinas_pagadas)}" /></label>
+        <div class="nom-total"><span>Total</span><b>${money(totalEmpleado(l))}</b></div>
       </div>
       <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar detalle" : "Ajuste, pago y notas"}</button>
       ${abierto === i ? detalleHtml(l, i) : ""}
@@ -318,9 +325,6 @@ export function render(el) {
   function detalleHtml(l, i) {
     return `<div class="nom-detalle">
       <label>Sueldo base<input data-i="${i}" data-c="sueldo_base" type="number" step="any" value="${num(l.sueldo_base)}" /></label>
-      <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
-      <label>Horas por turno<input data-i="${i}" data-c="horas_turno" type="number" step="any" value="${num(l.horas_turno) || 8}" /></label>
-      <label>Puntos<input data-i="${i}" data-c="puntos_propina" type="number" step="any" value="${num(l.puntos_propina)}" /></label>
       <label>Ajuste / bono<input data-i="${i}" data-c="ajuste" type="number" step="any" value="${num(l.ajuste)}" /></label>
       <label>Bono extra<input data-i="${i}" data-c="bonos" type="number" step="any" value="${num(l.bonos)}" /></label>
       <label>Adelanto<input data-i="${i}" data-c="descuentos_adelantos" type="number" step="any" value="${num(l.descuentos_adelantos)}" /></label>

@@ -689,6 +689,8 @@ img, svg, video, canvas { max-width: 100%; }
 .nom-areas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .nom-area { background: var(--default-50); border-radius: 10px; padding: 8px 10px; min-width: 0; }
 .nom-area span, .nom-area b { display: block; }
+.nom-bolsas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.nom-bolsas .campo { margin: 0; }
 .nom-desglose { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--foreground); cursor: pointer; }
 .nom-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
 .nom-dias label { min-width: 0; }
@@ -698,7 +700,10 @@ img, svg, video, canvas { max-width: 100%; }
 .pill.ok { background: var(--success-100); color: var(--success-700); }
 .pill.mal { background: var(--danger-100); color: var(--danger-700); }
 .pill.ojo { background: var(--warning-100); color: var(--warning-800); }
-.nom-tr { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, .8fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--divider); font-size: 13px; }
+.nom-bloque { padding: 12px 0; border-bottom: 1px solid var(--divider); }
+.nom-fila-cab { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 8px; }
+.nom-fila-cab b { font-size: 16px; }
+.nom-fila-campos { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 6px; }
 .nom-th { color: var(--default-500); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .nom-puesto { font-style: normal; color: var(--default-500); font-size: 12px; }
 .nom-fin { font-style: normal; color: var(--danger-600); font-size: 10px; font-weight: 800; letter-spacing: .04em; }
@@ -708,8 +713,11 @@ img, svg, video, canvas { max-width: 100%; }
 .nom-cards { display: none; }
 .nom-card { padding: 12px 0; border-bottom: 1px solid var(--divider); }
 .nom-card header { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin-bottom: 8px; }
-.nom-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.nom-card-grid b { color: var(--foreground); font-size: 16px; }
+.nom-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.nom-card-grid input { min-height: 44px; }
+.nom-card-grid b, .nom-total b { color: var(--foreground); font-size: 18px; }
+.nom-total { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; padding-top: 2px; }
+.nom-total span { font-size: 12px; color: var(--default-500); }
 .nom-pie { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; padding-top: 10px; font-size: 13px; }
 .nom-toggle { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; }
 .nom-toggle input { width: auto; min-height: 0; }
