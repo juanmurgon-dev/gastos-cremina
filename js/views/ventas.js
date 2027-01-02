@@ -368,7 +368,7 @@ function rentabilidad(cont) {
     const costoTotal = ventaMenu > 0 ? gastoVar / ventaMenu * 100 : 0;
 
     const dias = Math.max(1, Math.round((Date.parse(hasta) - Date.parse(desde)) / 86400000) + 1);
-    const gfPer = store.gastoFijoMensual() / 30 * dias;
+    const gfPer = store.gastoFijoMensual(desde) / 30 * dias;
     const utilBruta = ventaMenu - gastoVar;
     const utilNeta = utilBruta - gfPer;
 
@@ -378,7 +378,7 @@ function rentabilidad(cont) {
     if (foodVenta > 0 && foodCost > 35) recs.push(`${sena("alerta","var(--ambar)")}El costo de <b>comida</b> es ${Math.round(foodCost)}% (ideal ≤35%). Revisa porciones, mermas o precios.`);
     if (barVenta > 0 && barCost > 25) recs.push(`${sena("alerta","var(--ambar)")}El costo de <b>barra</b> es ${Math.round(barCost)}% (ideal ≤25%). Revisa recetas/mermas o precios.`);
     if (ventaMenu > 0 && costoTotal > 40) recs.push(`${sena("alerta","var(--rojo)")}Tu costo de venta total va en ${Math.round(costoTotal)}%; apunta a ≤35–40%.`);
-    if (store.gastoFijoMensual() === 0) recs.push(`${sena("idea","var(--ambar)")}Registra tus <b>gastos fijos</b> (pestaña Proyec.) para ver la utilidad neta real.`);
+    if (store.gastoFijoMensual(desde) === 0) recs.push(`${sena("idea","var(--ambar)")}Registra tus <b>gastos fijos</b> (pestaña Proyec.) para ver la utilidad neta real.`);
     else if (utilNeta < 0) recs.push(`${sena("baja","var(--rojo)")}En este periodo cierras con pérdida de ${money(-utilNeta)}. Sube venta o baja costos.`);
     if (!recs.length) recs.push(`${sena("ok","var(--verde)")}Tus costos se ven sanos en este periodo.`);
 

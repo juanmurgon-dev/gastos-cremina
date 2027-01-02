@@ -12,7 +12,7 @@ const m0 = (v) => "$" + Math.round(num(v)).toLocaleString("es-MX");
 // coincide con el concepto se lleva el gasto. "ideal" = tope del rango sano.
 const RUBROS = [
   { key: "renta",     re: /renta|arrend|local|plaza|ocupa/i,                                     nombre: "Renta / local",             ideal: 10, rango: "6–10%" },
-  { key: "nomina",    re: /sueldo|n[óo]mina|salario|personal|emplead|mesero|cociner|chef|staff|prestacion|imss|aguinaldo/i, nombre: "Sueldos / nómina", ideal: 32, rango: "25–32%" },
+  { key: "nomina",    re: /sueldo|n[óo]mina|salario|personal|emplead|mesero|cociner|chef|staff|prestacion|imss|aguinaldo|horas?\s*extras?/i, nombre: "Sueldos / nómina", ideal: 32, rango: "25–32%" },
   { key: "servicios", re: /luz|electric|cfe|agua|gas|internet|tel[eé]fono|cable|servicio/i,      nombre: "Servicios (luz, agua, gas…)", ideal: 6,  rango: "3–6%" },
   { key: "software",  re: /software|sistema|\bpos\b|parrot|suscrip|licencia|nube|plataforma|app/i, nombre: "Software / suscripciones",  ideal: 2,  rango: "0.5–2%" },
   { key: "marketing", re: /marketing|publicidad|redes|ads|anuncio|promo|difusi/i,                nombre: "Marketing / publicidad",   ideal: 4,  rango: "1–4%" },
@@ -69,28 +69,46 @@ function colorTotal(pct) {
   return "var(--rojo)";
 }
 
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+function fechaDelMes(off) {
+  const hoy = new Date();
+  return new Date(hoy.getFullYear(), hoy.getMonth() - off, 1);
+}
+
 export function montar(el) {
-  const unsub = store.subscribe(pintar);
+  let mesOff = 0;
+  let editando = null;
+  const unsub = store.subscribe(() => { if (!editando) pintar(); });
+  store.refrescarNominaResumen();
   pintar();
 
   function pintar() {
     if (!store.state.listo) { el.innerHTML = `<div class="vacio">Cargando…</div>`; return; }
-    const gf = (store.state.gastosFijos || []).slice().sort((a, b) => num(b.monto_mensual) - num(a.monto_mensual));
-    const mes = store.gastoFijoMensual();
+    const fecha = fechaDelMes(mesOff);
+    const gf = store.gastosFijosDelMes(fecha);
+    const mes = store.gastoFijoMensual(fecha);
     const { mensual: ventaMes, dias } = ventaMensualProm();
     const pctFijo = ventaMes > 0 ? mes / ventaMes * 100 : 0;
     const rubros = clasificar(gf);
+    const etiquetaMes = `${MESES[fecha.getMonth()]} ${fecha.getFullYear()}`;
 
     el.innerHTML = `
       <div class="card">
         <h2>Gastos fijos</h2>
-        <p class="sub" style="margin-top:-4px">Lo que pagas cada mes pase lo que pase: renta, sueldos, luz, internet…</p>
+        <p class="sub" style="margin-top:-4px">Renta, luz, agua, gas y lo demás cambian de monto cada mes. Tócalos para actualizarlos. Nómina y horas extras salen solas del módulo de nómina.</p>
+        <div class="gf-mes">
+          <button type="button" class="btn sec chico" id="gf-ant" aria-label="Mes anterior">◀</button>
+          <b>${esc(etiquetaMes)}</b>
+          <button type="button" class="btn sec chico" id="gf-sig" aria-label="Mes siguiente" ${mesOff === 0 ? "disabled" : ""}>▶</button>
+        </div>
         <div class="row-stats" style="margin:10px 0 12px">
           <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${m0(mes)}</div><div class="l">Mensual</div></div>
           <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${m0(mes / 30 * 7)}</div><div class="l">Semanal</div></div>
           <div class="stat" style="min-width:0"><div class="n" style="font-size:clamp(15px,5vw,21px)">${m0(mes / 30)}</div><div class="l">Diario</div></div>
         </div>
-        <div>${gf.length ? gf.map((g) => fila(g, ventaMes)).join("") : `<div class="sub">Aún no hay gastos fijos. Agrégalos abajo.</div>`}</div>
+        <div>${gf.length ? gf.map((g) => fila(g, ventaMes, editando)).join("") : `<div class="sub">Aún no hay gastos fijos. Agrégalos abajo.</div>`}</div>
       </div>
 
       ${gf.length ? `
@@ -142,6 +160,9 @@ export function montar(el) {
         <button class="btn" id="gfadd">Agregar</button>
       </div>`;
 
+    el.querySelector("#gf-ant").addEventListener("click", () => { mesOff++; editando = null; pintar(); });
+    const sig = el.querySelector("#gf-sig");
+    if (sig) sig.addEventListener("click", () => { if (mesOff > 0) { mesOff--; editando = null; pintar(); } });
     el.querySelector("#gfadd").addEventListener("click", async () => {
       const c = el.querySelector("#gfc").value.trim();
       const m = num(el.querySelector("#gfm").value);
@@ -155,17 +176,69 @@ export function montar(el) {
         try { await store.borrarGastoFijo(b.dataset.del); }
         catch (e) { alert("No pude borrar: " + ((e && e.message) || e)); }
       }));
+    el.querySelectorAll("[data-edit]").forEach((b) =>
+      b.addEventListener("click", () => { editando = b.dataset.edit; pintar(); }));
+    el.querySelectorAll("[data-nomina]").forEach((b) =>
+      b.addEventListener("click", () => { location.hash = "#/nomina"; }));
+    const cancel = el.querySelector("[data-cancel]");
+    if (cancel) cancel.addEventListener("click", () => { editando = null; pintar(); });
+    const save = el.querySelector("[data-save]");
+    if (save) save.addEventListener("click", async () => {
+      const id = save.dataset.save;
+      const concepto = (el.querySelector("#gf-edit-c") || {}).value;
+      const monto = num((el.querySelector("#gf-edit-m") || {}).value);
+      if (!String(concepto || "").trim() || !(monto > 0)) return;
+      try {
+        await store.actualizarGastoFijo(id, { concepto: String(concepto).trim(), monto_mensual: monto });
+        editando = null;
+        pintar();
+      } catch (e) { alert("No pude guardar: " + ((e && e.message) || e)); }
+    });
+    const montoInp = el.querySelector("#gf-edit-m");
+    if (montoInp) {
+      montoInp.focus();
+      montoInp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); save && save.click(); }
+        if (ev.key === "Escape") { editando = null; pintar(); }
+      });
+    }
   }
 
   return unsub;
 }
 
-function fila(g, ventaMes) {
+function fila(g, ventaMes, editando) {
   const pct = ventaMes > 0 ? num(g.monto_mensual) / ventaMes * 100 : 0;
-  return `<div class="barra-row" style="justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--linea)">
-    <span class="etq" style="width:auto;flex:1;min-width:0">${esc(g.concepto || "—")}</span>
-    <span class="val" style="width:auto;white-space:nowrap;text-align:right">${m0(g.monto_mensual)}${ventaMes > 0 ? `<span class="sub" style="font-weight:400"> · ${pct.toFixed(1)}%</span>` : ""}</span>
-    <button class="linkbtn" data-del="${g.id}" style="color:var(--rojo);padding:0 2px;line-height:0;flex:none" aria-label="Quitar">${ic("basura",15)}</button>
+  if (g.dinamico) {
+    const etiqueta = g.origen === "proyectado" || g.origen === "parcial" ? "proyectado" : "automático";
+    return `<div class="gf-fila gf-din">
+      <div class="gf-quien">
+        <b>${esc(g.concepto || "—")}</b>
+        <span class="gf-tag">${etiqueta}</span>
+        ${g.nota ? `<span class="sub">${esc(g.nota)}</span>` : ""}
+      </div>
+      <span class="val">${m0(g.monto_mensual)}${ventaMes > 0 ? `<span class="sub" style="font-weight:400"> · ${pct.toFixed(1)}%</span>` : ""}</span>
+      <button type="button" class="btn sec chico" data-nomina="${esc(g.tipo)}" aria-label="Abrir nómina">Nómina</button>
+    </div>`;
+  }
+  if (editando && String(editando) === String(g.id)) {
+    return `<div class="gf-fila gf-edit">
+      <label class="campo"><span>Concepto</span><input id="gf-edit-c" value="${esc(g.concepto || "")}" /></label>
+      <label class="campo"><span>Monto mensual</span><input id="gf-edit-m" type="number" step="any" inputmode="decimal" value="${num(g.monto_mensual)}" /></label>
+      <div class="gf-acc">
+        <button type="button" class="btn chico" data-save="${esc(g.id)}">Guardar</button>
+        <button type="button" class="btn sec chico" data-cancel>Cancelar</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="gf-fila">
+    <button type="button" class="gf-quien gf-tap" data-edit="${esc(g.id)}">
+      <b>${esc(g.concepto || "—")}</b>
+      <span class="sub">Toca para cambiar el monto</span>
+    </button>
+    <span class="val">${m0(g.monto_mensual)}${ventaMes > 0 ? `<span class="sub" style="font-weight:400"> · ${pct.toFixed(1)}%</span>` : ""}</span>
+    <button type="button" class="linkbtn" data-edit="${esc(g.id)}" aria-label="Editar ${esc(g.concepto || "gasto")}">${ic("editar", 16)}</button>
+    <button type="button" class="linkbtn" data-del="${esc(g.id)}" style="color:var(--rojo);padding:0 2px;line-height:0;flex:none" aria-label="Quitar">${ic("basura", 15)}</button>
   </div>`;
 }
 

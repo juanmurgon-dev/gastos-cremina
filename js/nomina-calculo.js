@@ -25,17 +25,37 @@ export function ajusteParaBruto(sueldoBase, dias, bruto) {
 
 // Lo que sale de caja por esta persona. El adelanto baja el efectivo,
 // no el gasto de nómina. La propina se paga, pero no es gasto de nómina.
+// Las horas extras se pagan aparte del sueldo base.
 export function netoAPagar(linea) {
-  return num(linea.sueldo_bruto) + num(linea.bonos) - num(linea.descuentos_adelantos);
+  return num(linea.sueldo_bruto) + num(linea.bonos) + gastoHorasExtras(linea) - num(linea.descuentos_adelantos);
 }
 
 export function totalEmpleado(linea) {
   return netoAPagar(linea) + num(linea.propinas_pagadas);
 }
 
-export function gastoOrdinario(linea) {
+// Nómina base: sueldo, bonos y carga. Sin horas extras, finiquitos ni propinas.
+export function gastoNominaBase(linea) {
   if ((linea.tipo || "normal") === "finiquito") return 0;
   return num(linea.sueldo_bruto) + num(linea.bonos) + num(linea.imss_patronal) + num(linea.isn_estatal);
+}
+
+export function gastoHorasExtras(linea) {
+  if ((linea.tipo || "normal") === "finiquito") return 0;
+  return num(linea.monto_horas_extras);
+}
+
+export function gastoOrdinario(linea) {
+  return gastoNominaBase(linea) + gastoHorasExtras(linea);
+}
+
+// Doble del valor hora del sueldo semanal. Quien captura puede cambiar el monto.
+export function montoHorasExtrasSugerido(linea) {
+  const horas = Math.max(0, num(linea && linea.horas_extras));
+  const turno = num(linea && linea.horas_turno) || 8;
+  const base = num(linea && linea.sueldo_base);
+  if (!(horas > 0) || !(base > 0) || !(turno > 0)) return 0;
+  return Math.round(horas * (base / 7 / turno) * 2);
 }
 
 export function esFiniquito(linea) {
@@ -154,6 +174,8 @@ export function totalesSemana(lineas) {
   const xs = lineas || [];
   const ordinarias = xs.filter((l) => !esFiniquito(l));
   const sueldos = ordinarias.reduce((a, l) => a + num(l.sueldo_bruto) + num(l.bonos), 0);
+  const horasExtras = ordinarias.reduce((a, l) => a + gastoHorasExtras(l), 0);
+  const horasExtrasCant = ordinarias.reduce((a, l) => a + Math.max(0, num(l.horas_extras)), 0);
   const carga = ordinarias.reduce((a, l) => a + num(l.imss_patronal) + num(l.isn_estatal), 0);
   const finiquitos = xs.filter(esFiniquito).reduce((a, l) => a + num(l.sueldo_bruto) + num(l.bonos), 0);
   const propinasMxn = xs.reduce((a, l) => a + num(l.propinas_pagadas), 0);
@@ -162,6 +184,8 @@ export function totalesSemana(lineas) {
   const neto = xs.reduce((a, l) => a + netoAPagar(l), 0);
   return {
     sueldos,
+    horasExtras,
+    horasExtrasCant,
     carga,
     finiquitos,
     propinasMxn,
@@ -170,6 +194,7 @@ export function totalesSemana(lineas) {
     neto,
     pagar: neto + propinasMxn,
     empleados: xs.length,
+    labor: sueldos + horasExtras + carga,
   };
 }
 
@@ -209,12 +234,14 @@ export function desgloseArea(lineas, ventaNeta) {
   }));
 }
 
-// Parte de la nómina ordinaria que cae en un mes: cada semana se parte
+// Parte de la nómina que cae en un mes: cada semana se parte
 // por los días que sí están dentro del mes, sobre 7.
-export function nominaOrdinariaEnMes(periodos, lineas, anio, mes) {
+// Devuelve base y horas extras por separado; total = base + extras.
+export function nominaDesgloseEnMes(periodos, lineas, anio, mes) {
   const ini = new Date(anio, mes, 1);
   const fin = new Date(anio, mes + 1, 0);
-  let total = 0;
+  let base = 0;
+  let extras = 0;
   let hubo = false;
   for (const p of periodos || []) {
     const a = fechaLocal(p.periodo_inicio);
@@ -225,12 +252,57 @@ export function nominaOrdinariaEnMes(periodos, lineas, anio, mes) {
     if (desde > hasta) continue;
     hubo = true;
     const dias = Math.round((hasta - desde) / 86400000) + 1;
-    const semana = (lineas || [])
-      .filter((l) => l.periodo_id === p.id)
-      .reduce((s, l) => s + gastoOrdinario(l), 0);
-    total += semana * (dias / 7);
+    const delPeriodo = (lineas || []).filter((l) => l.periodo_id === p.id);
+    const semanaBase = delPeriodo.reduce((s, l) => s + gastoNominaBase(l), 0);
+    const semanaExtras = delPeriodo.reduce((s, l) => s + gastoHorasExtras(l), 0);
+    base += semanaBase * (dias / 7);
+    extras += semanaExtras * (dias / 7);
   }
-  return { hubo, total };
+  return { hubo, base, extras, total: base + extras };
+}
+
+export function nominaOrdinariaEnMes(periodos, lineas, anio, mes) {
+  const d = nominaDesgloseEnMes(periodos, lineas, anio, mes);
+  return { hubo: d.hubo, total: d.total };
+}
+
+export function coberturaNominaMes(periodos, anio, mes) {
+  const ini = new Date(anio, mes, 1);
+  const fin = new Date(anio, mes + 1, 0);
+  const cubiertos = new Set();
+  for (const p of periodos || []) {
+    const a = fechaLocal(p.periodo_inicio);
+    const b = fechaLocal(p.periodo_fin);
+    if (!a || !b) continue;
+    const desde = a > ini ? a : ini;
+    const hasta = b < fin ? b : fin;
+    if (desde > hasta) continue;
+    const d = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
+    while (d <= hasta) {
+      cubiertos.add(isoLocal(d));
+      d.setDate(d.getDate() + 1);
+    }
+  }
+  const diasMes = fin.getDate();
+  return { diasCubiertos: cubiertos.size, diasMes, completo: cubiertos.size >= diasMes };
+}
+
+export function ultimaSemanaNomina(periodos, lineas, hastaISO) {
+  const lista = (periodos || []).slice().sort((a, b) => String(b.periodo_fin || "").localeCompare(String(a.periodo_fin || "")));
+  const p = (hastaISO ? lista.find((x) => String(x.periodo_fin || "") <= hastaISO) : null) || lista[0] || null;
+  if (!p) return null;
+  const delPeriodo = (lineas || []).filter((l) => l.periodo_id === p.id);
+  return {
+    periodo: p,
+    base: delPeriodo.reduce((s, l) => s + gastoNominaBase(l), 0),
+    extras: delPeriodo.reduce((s, l) => s + gastoHorasExtras(l), 0),
+  };
+}
+
+export function nominaSemanalActiva(empleados) {
+  return (empleados || [])
+    .filter((e) => e && e.activo !== false && e.activo !== "false")
+    .reduce((a, e) => a + num(e.sueldo_semanal_base), 0);
 }
 
 function fechaLocal(iso) {
@@ -240,7 +312,12 @@ function fechaLocal(iso) {
   return new Date(y, m - 1, d);
 }
 
+export function esConceptoHorasExtras(concepto) {
+  return /horas?\s*extras?/i.test(String(concepto || ""));
+}
+
 export function esConceptoNomina(concepto) {
+  if (esConceptoHorasExtras(concepto)) return false;
   const c = String(concepto || "").toLowerCase();
   return c.includes("nómina") || c.includes("nomina");
 }

@@ -4,11 +4,11 @@ import * as store from "../store.js";
 import { money } from "../store.js";
 import {
   ajusteParaBruto, AREAS_NOMINA, areaNomina, avisoBorrarEmpleado, bolsaAlAbrir, bolsaDeDias, desgloseArea, DIAS_TIP, esFiniquito, nombreArea,
-  etiquetaSemana, isoLocal, laborPct, lunesDeSemana, netoAPagar, num,
+  etiquetaSemana, isoLocal, laborPct, lunesDeSemana, montoHorasExtrasSugerido, netoAPagar, num,
   puntosTotales, repartirPropinas, resumenPuntos, semanaISO, semaforoLabor, sueldoPorDias,
   totalEmpleado, totalesSemana,
 } from "../nomina-calculo.js";
-import { borrarEmpleado, cargarNomina, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
+import { borrarEmpleado, borrarSemana, cargarNomina, guardarEmpleado, guardarSemana } from "../nomina-datos.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const DIA_LBL = { lun: "L", mar: "M", mie: "X", jue: "J", vie: "V", sab: "S", dom: "D" };
@@ -128,6 +128,7 @@ export function render(el) {
       empleado: e.nombre, empleado_id: e.id, puesto: e.puesto || "", area: e.area || "",
       sueldo_base: base, dias_trabajados: dias, ajuste: 0,
       sueldo_bruto: sueldoPorDias(base, dias, 0),
+      horas_extras: 0, monto_horas_extras: 0,
       bonos: 0, descuentos_adelantos: 0, tipo: "normal",
       puntos_propina: num(e.puntos_propina), horas_turno: num(e.horas_turno) || 8,
       propinas_pagadas: 0, propina_usd: 0, propina_manual: false, propina_nota: "",
@@ -161,6 +162,7 @@ export function render(el) {
         <button type="button" class="btn sec chico" id="nom-nueva">+ Nueva semana</button>
         <button type="button" class="pill nom-estado ${b.estado === "pagado" ? "pagado" : ""}" id="nom-estado">${b.estado === "pagado" ? "Pagado" : "Abierto"}</button>
         <button type="button" class="btn chico" id="nom-guardar">Guardar semana</button>
+        ${b.id ? `<button type="button" class="btn peligro chico" id="nom-borrar">Borrar semana</button>` : ""}
       </div>
       <div id="nom-msg"></div>`;
   }
@@ -179,6 +181,8 @@ export function render(el) {
       pintar();
     });
     cuerpo.querySelector("#nom-guardar").addEventListener("click", () => guardar(cuerpo));
+    const borrar = cuerpo.querySelector("#nom-borrar");
+    if (borrar) borrar.addEventListener("click", () => eliminarSemana(cuerpo));
   }
 
   function pintarNomina(cuerpo) {
@@ -186,7 +190,7 @@ export function render(el) {
     const tot = totalesSemana(b.lineas);
     const pts = resumenPuntos(b.lineas, b.propinas_bolsa_mxn);
     const venta = ventaNetaSemana(b);
-    const pct = laborPct(tot.sueldos + tot.carga, venta);
+    const pct = laborPct(tot.labor, venta);
     const sem = semaforoLabor(pct);
     const prev = semanaAnterior(b);
     const prevTot = prev ? totalesSemana(lineasDe(prev)) : null;
@@ -196,12 +200,13 @@ export function render(el) {
     cuerpo.innerHTML = `
       ${barraSemana(b)}
       <div class="nom-kpis">
-        ${kpi("Total sueldos", money(tot.sueldos), delta == null ? "Sin semana anterior" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta * 100))}% vs semana pasada`)}
+        ${kpi("Nómina base", money(tot.sueldos), delta == null ? "Sin semana anterior" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(delta * 100))}% vs semana pasada`)}
+        ${kpi("Horas extras", money(tot.horasExtras), tot.horasExtrasCant ? `${tot.horasExtrasCant} h esta semana` : "Sin horas extras capturadas")}
         ${kpi("Bolsa de propinas", money(b.propinas_bolsa_mxn), `Valor por punto ${money(pts.valorPorPunto)} · ${pts.totalPuntos.toFixed(1)} pts`)}
         ${kpi("Gran total semana", money(tot.pagar), "Neto a pagar + propinas. La propina no es gasto.")}
         ${kpi("Costo laboral", pct == null ? "—" : Math.round(pct) + "%", sem.texto, sem.clase)}
       </div>
-      <p class="sub nom-nota">Costo laboral = nómina ordinaria + carga patronal, entre la venta sin IVA. Finiquitos ${money(tot.finiquitos)} van aparte. ${tot.empleados} empleados.</p>
+      <p class="sub nom-nota">Costo laboral = nómina base + horas extras + carga patronal, entre la venta sin IVA. Finiquitos ${money(tot.finiquitos)} van aparte. ${tot.empleados} empleados.</p>
       <div class="card">
         <div class="nom-areas">${areas.map((a) => `
           <div class="nom-area"><span>${esc(a.area)}</span><b>${money(a.monto)}</b><span class="sub">${a.pct == null ? "—" : a.pct.toFixed(1) + "%"}</span></div>`).join("")}</div>
@@ -211,6 +216,8 @@ export function render(el) {
         <div class="nom-cards">${b.lineas.map((l, i) => tarjetaNomina(l, i)).join("")}</div>
         <div class="nom-pie">
           <b>Total</b>
+          <span>${money(tot.sueldos)} nómina</span>
+          <span>${money(tot.horasExtras)} extras</span>
           <span>${money(tot.neto)} neto</span>
           <span>${money(tot.propinasMxn)} propinas</span>
           <span>${money(tot.pagar)}</span>
@@ -318,6 +325,8 @@ export function render(el) {
       <div class="nom-card-grid nom-nomina-campos">
         <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
         <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" step="any" value="${num(l.sueldo_bruto)}" /></label>
+        <label>Horas extras<input data-i="${i}" data-c="horas_extras" type="number" min="0" step="any" value="${num(l.horas_extras) || ""}" /></label>
+        <label>Pago extras<input data-i="${i}" data-c="monto_horas_extras" type="number" min="0" step="any" value="${num(l.monto_horas_extras) || ""}" /></label>
         <div class="nom-badge"><span>Propina</span><b>${money(l.propinas_pagadas)}</b></div>
       </div>
       <button type="button" class="linkbtn" data-abrir="${i}">${abierto === i ? "Cerrar" : "Ajuste, pago y notas"}</button>
@@ -331,6 +340,8 @@ export function render(el) {
       <div class="nom-card-grid nom-nomina-campos">
         <label>Días<input data-i="${i}" data-c="dias_trabajados" type="number" inputmode="decimal" min="0" max="10" step="0.5" value="${num(l.dias_trabajados)}" /></label>
         <label>Sueldo<input data-i="${i}" data-c="sueldo_bruto" type="number" inputmode="decimal" step="any" value="${num(l.sueldo_bruto)}" /></label>
+        <label>Horas extras<input data-i="${i}" data-c="horas_extras" type="number" inputmode="decimal" min="0" step="any" value="${num(l.horas_extras) || ""}" /></label>
+        <label>Pago extras<input data-i="${i}" data-c="monto_horas_extras" type="number" inputmode="decimal" min="0" step="any" value="${num(l.monto_horas_extras) || ""}" /></label>
         <div class="nom-badge"><span>Propina</span><b>${money(l.propinas_pagadas)}</b></div>
         <div class="nom-total"><span>Total</span><b>${money(totalEmpleado(l))}</b></div>
       </div>
@@ -449,6 +460,7 @@ export function render(el) {
       l.sueldo_bruto = sueldoPorDias(l.sueldo_base, l.dias_trabajados, l.ajuste);
     }
     if (campo === "sueldo_bruto") l.ajuste = ajusteParaBruto(l.sueldo_base, l.dias_trabajados, l.sueldo_bruto);
+    if (campo === "horas_extras" && !(num(l.monto_horas_extras) > 0)) l.monto_horas_extras = montoHorasExtrasSugerido(l);
     if (campo === "propinas_pagadas") l.propina_manual = true;
     if (campo !== "propinas_pagadas") recalcular();
     pintar();
@@ -479,6 +491,7 @@ export function render(el) {
       const id = await guardarSemana(borrador, borrador.lineas);
       borrador.id = id;
       datos = await cargarNomina();
+      await store.refrescarNominaResumen();
       borrador = null;
       pintar();
       const m = el.querySelector("#nom-msg");
@@ -488,11 +501,27 @@ export function render(el) {
     }
   }
 
+  async function eliminarSemana(cuerpo) {
+    if (!borrador || !borrador.id) return;
+    if (!confirm("¿Borrar esta semana de nómina? Las líneas de esa semana también se quitan.")) return;
+    const msg = cuerpo.querySelector("#nom-msg");
+    try {
+      await borrarSemana(borrador.id);
+      datos = await cargarNomina();
+      await store.refrescarNominaResumen();
+      borrador = null;
+      semana = null;
+      pintar();
+    } catch (e) {
+      if (msg) msg.innerHTML = `<div class="error-box">No pude borrar: ${esc(e.message || e)}</div>`;
+    }
+  }
+
   async function copiarResumen() {
     const b = borrador;
     const tot = totalesSemana(b.lineas);
-    const lineas = b.lineas.map((l) => `${l.empleado}: ${money(totalEmpleado(l))}${esFiniquito(l) ? " (finiquito)" : ""}`).join("\n");
-    const txt = `${etiquetaSemana(b.anio, b.semana_numero)}\nSueldos ${money(tot.sueldos)}\nPropinas ${money(tot.propinasMxn)}\nTotal ${money(tot.pagar)}\n\n${lineas}`;
+    const lineas = b.lineas.map((l) => `${l.empleado}: ${money(totalEmpleado(l))}${num(l.monto_horas_extras) ? ` (extras ${money(l.monto_horas_extras)})` : ""}${esFiniquito(l) ? " (finiquito)" : ""}`).join("\n");
+    const txt = `${etiquetaSemana(b.anio, b.semana_numero)}\nNómina base ${money(tot.sueldos)}\nHoras extras ${money(tot.horasExtras)}\nPropinas ${money(tot.propinasMxn)}\nTotal ${money(tot.pagar)}\n\n${lineas}`;
     try { await navigator.clipboard.writeText(txt); } catch (_) { prompt("Copia el resumen", txt); }
   }
 
@@ -543,6 +572,7 @@ export function render(el) {
         });
         avisoEmp = "Empleado agregado.";
         datos = await cargarNomina();
+        await store.refrescarNominaResumen();
         pintar();
       } catch (e) {
         cuerpo.querySelector("#e-msg").innerHTML = `<div class="error-box">${esc(e.message || e)}</div>`;
@@ -603,6 +633,7 @@ export function render(el) {
         cerrar();
         avisoEmp = `Se guardaron los cambios de ${bg.querySelector("#ed-nom").value.trim() || emp.nombre}. Las semanas ya guardadas no se modifican.`;
         datos = await cargarNomina();
+        await store.refrescarNominaResumen();
         pintar();
       } catch (e) {
         btn.disabled = false;
@@ -636,6 +667,7 @@ export function render(el) {
         cerrar();
         avisoEmp = `${emp.nombre} ya no está en el catálogo. Las semanas guardadas siguen igual.`;
         datos = await cargarNomina();
+        await store.refrescarNominaResumen();
         pintar();
       } catch (e) {
         btn.disabled = false;

@@ -112,13 +112,30 @@ export async function guardarSemana(periodo, lineas) {
       monto_transferencia: num(l.monto_transferencia),
       imss_patronal: num(l.imss_patronal),
       isn_estatal: num(l.isn_estatal),
+      horas_extras: Math.max(0, num(l.horas_extras)),
+      monto_horas_extras: Math.max(0, num(l.monto_horas_extras)),
       notas: l.notas || "",
     };
     const ya = (previas || []).find((p) => p.empleado === l.empleado);
-    const { error } = ya
+    let { error } = ya
       ? await supabase.from("nomina_lineas").update(row).eq("id", ya.id)
       : await supabase.from("nomina_lineas").insert(row);
+    if (error && /horas_extras|monto_horas_extras|schema cache|column/i.test(error.message || "")) {
+      const sinExtras = { ...row };
+      delete sinExtras.horas_extras;
+      delete sinExtras.monto_horas_extras;
+      ({ error } = ya
+        ? await supabase.from("nomina_lineas").update(sinExtras).eq("id", ya.id)
+        : await supabase.from("nomina_lineas").insert(sinExtras));
+    }
     if (error) throw error;
   }
   return id;
+}
+
+// Borra la semana y, en cascada, sus líneas. El catálogo de empleados no se toca.
+export async function borrarSemana(id) {
+  if (!id) throw new Error("Esa semana todavía no está guardada.");
+  const { error } = await supabase.from("nomina_periodos").delete().eq("id", id);
+  if (error) throw error;
 }

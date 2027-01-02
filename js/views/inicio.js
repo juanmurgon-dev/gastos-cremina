@@ -553,7 +553,7 @@ function avisosParaActuar() {
   const baseNeta = wk.ventaNeta || 0;
   const cWk = baseNeta > 0 ? (wk.gastoVar ?? wk.gasto) / baseNeta * 100 : 0;
   const metaWk = store.metaDeSemana(wk.desde);
-  const gfSem = store.gastoFijoMensual() / 30 * 7;
+  const gfSem = store.gastoFijoMensual(wk.lunes) / 30 * 7;
   const contrib = 1 - (num(store.state.config.costoVarPct) || 26) / 100;
   const beDia = contrib > 0.02 ? (gfSem / contrib) / 7 : 0;
   const diasWk = Math.min(7, Math.max(1, Math.floor((new Date() - wk.lunes) / 86400000) + 1));
@@ -670,13 +670,13 @@ function renderOwner(el) {
     const ingreso = per.ingreso, gasto = per.gasto, gastoVar = per.gastoVar;
     const foodCost = ingreso > 0 ? gastoVar / ingreso * 100 : 0;
     const dias = Math.max(1, Math.round((parseFecha(finReal) - parseFecha(r.desde)) / 86400000) + 1);
-    const fijos = store.gastoFijoMensual() / 30 * dias;
+    const fijos = store.gastoFijoMensual(parseFecha(r.desde)) / 30 * dias;
     const utilidad = ingreso - gasto - fijos;
     const sinDatos = ingreso === 0 && gasto === 0;
     const colU = sinDatos ? "var(--gris)" : utilidad > 0 ? "var(--verde)" : utilidad < 0 ? "var(--rojo)" : "var(--tinta)";
     const verdicto = sinDatos ? "Sin datos en esta semana" : utilidad > 0 ? "Vas ganando" : utilidad < 0 ? "Vas perdiendo" : "Vas a mano";
     const costoCol = foodCost <= 35 ? "var(--verde)" : foodCost <= 45 ? "var(--amarillo)" : "var(--rojo)";
-    const gfSem = store.gastoFijoMensual() / 30 * 7;
+    const gfSem = store.gastoFijoMensual(parseFecha(r.desde)) / 30 * 7;
 
     // Comparación: la semana en curso contra los mismos días de la anterior
     // (si no, un martes siempre "baja" frente a una semana cerrada). Una
