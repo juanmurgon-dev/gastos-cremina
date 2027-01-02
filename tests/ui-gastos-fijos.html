@@ -21,10 +21,11 @@
     import { totalesSemana } from "../js/nomina-calculo.js";
     import { money } from "../js/store.js";
 
+    const rolDemo = new URLSearchParams(location.search).get("rol") || "owner";
     store.state.listo = true;
     store.state.rolCargado = true;
-    store.state.multiTenant = false;
-    store.state.miRol = "owner";
+    store.state.multiTenant = true;
+    store.state.miRol = rolDemo;
     store.state.gastosFijos = [
       { id: "renta", concepto: "Renta & mantenimiento", monto_mensual: 28000, activo: true },
       { id: "luz", concepto: "Luz", monto_mensual: 4200, activo: true },
@@ -48,7 +49,9 @@
     gastosFijos.montar(document.getElementById("app"));
 
     const tot = totalesSemana(store.state.nominaLineas);
-    document.getElementById("nomina-demo").innerHTML = `
+    if (!store.puedeVerGastosFijos()) {
+      document.getElementById("nomina-demo").innerHTML = "";
+    } else document.getElementById("nomina-demo").innerHTML = `
       <div class="card">
         <h2>Nómina de la semana (datos ficticios)</h2>
         <div class="nom-kpis">

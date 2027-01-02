@@ -670,7 +670,8 @@ function renderOwner(el) {
     const ingreso = per.ingreso, gasto = per.gasto, gastoVar = per.gastoVar;
     const foodCost = ingreso > 0 ? gastoVar / ingreso * 100 : 0;
     const dias = Math.max(1, Math.round((parseFecha(finReal) - parseFecha(r.desde)) / 86400000) + 1);
-    const fijos = store.gastoFijoMensual(parseFecha(r.desde)) / 30 * dias;
+    const veFijos = store.puedeVerGastosFijos();
+    const fijos = veFijos ? store.gastoFijoMensual(parseFecha(r.desde)) / 30 * dias : 0;
     const utilidad = ingreso - gasto - fijos;
     const sinDatos = ingreso === 0 && gasto === 0;
     const colU = sinDatos ? "var(--gris)" : utilidad > 0 ? "var(--verde)" : utilidad < 0 ? "var(--rojo)" : "var(--tinta)";
@@ -772,9 +773,9 @@ function renderOwner(el) {
         <div class="decision-estado ${est.clase}" role="status" style="margin-top:12px;text-align:left">
           <div><b>${est.titulo}</b> · ${est.pct}<div class="sub">${est.hacer}</div></div>
         </div>
-        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">Utilidad estimada = venta sin IVA − gasto de tickets − fijos del periodo. Venta sin IVA = venta con IVA ÷ ${String(1 + store.tasaIva()).replace(/(\.\d*?)0+$/, "$1")}. Compras de costo de venta % = gasto variable ÷ venta sin IVA. La venta con IVA es la del corte.</p>
+        <p class="sub" style="margin-top:8px;font-size:11.5px;text-align:left">${veFijos ? "Utilidad estimada = venta sin IVA − gasto de tickets − fijos del periodo." : "Utilidad estimada = venta sin IVA − gasto de tickets."} Venta sin IVA = venta con IVA ÷ ${String(1 + store.tasaIva()).replace(/(\.\d*?)0+$/, "$1")}. Compras de costo de venta % = gasto variable ÷ venta sin IVA. La venta con IVA es la del corte.</p>
         ${per.sinDesglose > 0 ? `<p class="sub" style="margin-top:6px;text-align:left">${per.sinDesglose} ticket(s) por ${money(per.montoSinDesglose)} no tienen líneas, así que cuentan enteros como variable y el % de compras sale más alto de lo real.</p>` : ""}
-        ${gfSem === 0 ? `<p class="sub" style="margin-top:8px;text-align:left">Registra tus gastos fijos (Más → Gastos → Fijos) para la utilidad real.</p>` : ""}
+        ${veFijos && gfSem === 0 ? `<p class="sub" style="margin-top:8px;text-align:left">Registra tus gastos fijos (Más → Gastos → Fijos) para la utilidad real.</p>` : ""}
       </section>
 
       <section class="card" aria-labelledby="hist-tit">

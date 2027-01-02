@@ -368,7 +368,8 @@ function rentabilidad(cont) {
     const costoTotal = ventaMenu > 0 ? gastoVar / ventaMenu * 100 : 0;
 
     const dias = Math.max(1, Math.round((Date.parse(hasta) - Date.parse(desde)) / 86400000) + 1);
-    const gfPer = store.gastoFijoMensual(desde) / 30 * dias;
+    const veFijos = store.puedeVerGastosFijos();
+    const gfPer = veFijos ? store.gastoFijoMensual(desde) / 30 * dias : 0;
     const utilBruta = ventaMenu - gastoVar;
     const utilNeta = utilBruta - gfPer;
 
@@ -378,7 +379,7 @@ function rentabilidad(cont) {
     if (foodVenta > 0 && foodCost > 35) recs.push(`${sena("alerta","var(--ambar)")}El costo de <b>comida</b> es ${Math.round(foodCost)}% (ideal ≤35%). Revisa porciones, mermas o precios.`);
     if (barVenta > 0 && barCost > 25) recs.push(`${sena("alerta","var(--ambar)")}El costo de <b>barra</b> es ${Math.round(barCost)}% (ideal ≤25%). Revisa recetas/mermas o precios.`);
     if (ventaMenu > 0 && costoTotal > 40) recs.push(`${sena("alerta","var(--rojo)")}Tu costo de venta total va en ${Math.round(costoTotal)}%; apunta a ≤35–40%.`);
-    if (store.gastoFijoMensual(desde) === 0) recs.push(`${sena("idea","var(--ambar)")}Registra tus <b>gastos fijos</b> (pestaña Proyec.) para ver la utilidad neta real.`);
+    if (veFijos && store.gastoFijoMensual(desde) === 0) recs.push(`${sena("idea","var(--ambar)")}Registra tus <b>gastos fijos</b> (pestaña Proyec.) para ver la utilidad neta real.`);
     else if (utilNeta < 0) recs.push(`${sena("baja","var(--rojo)")}En este periodo cierras con pérdida de ${money(-utilNeta)}. Sube venta o baja costos.`);
     if (!recs.length) recs.push(`${sena("ok","var(--verde)")}Tus costos se ven sanos en este periodo.`);
 
@@ -401,9 +402,9 @@ function rentabilidad(cont) {
         <div class="row-stats">
           <div class="stat"><div class="n">${kmoney(ventaMenu)}</div><div class="l">Venta</div></div>
           <div class="stat"><div class="n" style="color:${utilBruta >= 0 ? "var(--verde)" : "var(--rojo)"}">${kmoney(utilBruta)}</div><div class="l">Util. bruta</div></div>
-          <div class="stat"><div class="n" style="color:${utilNeta >= 0 ? "var(--verde)" : "var(--rojo)"}">${kmoney(utilNeta)}</div><div class="l">Util. neta</div></div>
+          ${veFijos ? `<div class="stat"><div class="n" style="color:${utilNeta >= 0 ? "var(--verde)" : "var(--rojo)"}">${kmoney(utilNeta)}</div><div class="l">Util. neta</div></div>` : ""}
         </div>
-        <div class="sub" style="text-align:center;margin-top:6px">Bruta = venta − compras · Neta = − gastos fijos (${money(gfPer)} del periodo)</div>
+        <div class="sub" style="text-align:center;margin-top:6px">${veFijos ? `Bruta = venta − compras · Neta = − gastos fijos (${money(gfPer)} del periodo)` : "Bruta = venta − compras"}</div>
       </div>
       <div class="card"><h2>De dónde viene la venta</h2>${barrasCat(porCat)}</div>
       <div class="card">

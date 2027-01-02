@@ -44,9 +44,10 @@ function proyectar(acumulado, semanal, diasFaltan) {
 }
 
 // opts:
-//   gastosFijos, periodos, lineas, empleados, fecha, puedeVerNomina
+//   gastosFijos, periodos, lineas, empleados, fecha, puedeVerNomina, puedeVerGastosFijos
 export function gastosFijosEfectivos(opts) {
   const o = opts || {};
+  if (o.puedeVerGastosFijos === false) return [];
   const fecha = fechaDe(o.fecha);
   const anio = fecha.getFullYear();
   const mes = fecha.getMonth();

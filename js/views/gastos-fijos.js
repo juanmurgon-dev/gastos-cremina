@@ -86,6 +86,10 @@ export function montar(el) {
 
   function pintar() {
     if (!store.state.listo) { el.innerHTML = `<div class="vacio">Cargando…</div>`; return; }
+    if (!store.puedeVerGastosFijos()) {
+      el.innerHTML = `<div class="card"><h2>Gastos fijos</h2><p class="sub" style="margin:0">Esta pantalla es solo para owner y admin.</p></div>`;
+      return;
+    }
     const fecha = fechaDelMes(mesOff);
     const gf = store.gastosFijosDelMes(fecha);
     const mes = store.gastoFijoMensual(fecha);

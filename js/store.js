@@ -7,8 +7,8 @@ import { supabase } from "./supabase-init.js";
 import { rutaDeFoto } from "./foto-ruta.js";
 import { alzasProveedor, buscarDuplicado, claveNombre, sugerenciasDeCompras } from "./captura-ayuda.js";
 import { tasaIvaDe, ventaNetaDe } from "./venta-neta.js";
-import { esConceptoHorasExtras, esConceptoNomina } from "./nomina-calculo.js";
 import { gastosFijosEfectivos, totalGastosFijosMes } from "./gastos-fijos-calculo.js";
+import { puedeVerGastosFijos as puedeVerGastosFijosSesion } from "./permisos-gastos.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -503,6 +503,14 @@ export function esDuenoOAdmin() {
   if (!state.multiTenant) return true;
   return state.miRol === "owner" || state.miRol === "admin";
 }
+// Gastos Fijos completo: el mismo candado que nómina.
+export function puedeVerGastosFijos() {
+  return puedeVerGastosFijosSesion({
+    rolCargado: state.rolCargado,
+    multiTenant: state.multiTenant,
+    miRol: state.miRol,
+  });
+}
 // Rol acotado a un área (barista → barra, ayudante → cocina).
 export function miArea() { return state.miArea || ""; }
 export function esDeArea() { return !esJefe() && !!miArea(); }
@@ -570,13 +578,14 @@ async function cargarProductos() {
 }
 
 async function cargarGastosFijos() {
+  if (!puedeVerGastosFijos()) {
+    state.gastosFijos = [];
+    notify();
+    return;
+  }
   const { data, error } = await supabase.from("gastos_fijos").select("*").order("monto_mensual", { ascending: false });
   if (!error && data) {
-    // Aunque la policy todavía no esté aplicada, la pantalla no enseña la
-    // fila de nómina ni la de horas extras a quien no es owner ni admin.
-    state.gastosFijos = esDuenoOAdmin()
-      ? data
-      : data.filter((g) => !esConceptoNomina(g.concepto) && !esConceptoHorasExtras(g.concepto));
+    state.gastosFijos = data;
     notify();
   }
 }
@@ -1146,7 +1155,7 @@ export function listasAbiertasRequis() {
 export async function exportarRespaldo() {
   // Ojo: las RECETAS y sus fichas también son trabajo del restaurante y antes
   // no se respaldaban. Las fotos (insumo_fotos) siguen fuera: pesan demasiado.
-  const tablas = ["tickets", "cortes", "gastos_fijos", "productos_venta",
+  const tablas = ["tickets", "cortes", ...(puedeVerGastosFijos() ? ["gastos_fijos"] : []), "productos_venta",
     "modificadores_venta", "combos_venta", "variantes_venta", "requisiciones",
     "costos_platillo", "recetas", "recetas_ficha", "ingredientes_maestro",
     "config", "perfiles"];
@@ -1177,20 +1186,28 @@ function optsGastosFijos(fecha) {
     empleados: state.nominaEmpleados,
     fecha: fechaConsulta(fecha),
     puedeVerNomina: esDuenoOAdmin(),
+    puedeVerGastosFijos: puedeVerGastosFijos(),
   };
 }
 
 // Lista efectiva del mes: fijos activos, con Nómina y Horas extras dinámicas.
 export function gastosFijosDelMes(fecha = new Date()) {
+  if (!puedeVerGastosFijos()) return [];
   return gastosFijosEfectivos(optsGastosFijos(fecha));
 }
 
 // Suma mensual de los gastos fijos activos del mes consultado.
 export function gastoFijoMensual(fecha = new Date()) {
+  if (!puedeVerGastosFijos()) return 0;
   return totalGastosFijosMes(optsGastosFijos(fecha));
 }
 
+function exigirGastosFijos() {
+  if (!puedeVerGastosFijos()) throw new Error("Gastos fijos es solo para owner y admin.");
+}
+
 export async function guardarGastoFijo(g) {
+  exigirGastosFijos();
   if (modoDemo()) {
     state.gastosFijos = [...(state.gastosFijos || []), { id: "demo-" + Date.now(), concepto: g.concepto || "", monto_mensual: num(g.monto_mensual), activo: true }];
     notify();
@@ -1205,6 +1222,7 @@ export async function guardarGastoFijo(g) {
 }
 
 export async function actualizarGastoFijo(id, patch) {
+  exigirGastosFijos();
   if (modoDemo()) {
     state.gastosFijos = (state.gastosFijos || []).map((g) => g.id === id ? { ...g, ...patch, monto_mensual: "monto_mensual" in patch ? num(patch.monto_mensual) : g.monto_mensual } : g);
     notify();
@@ -1221,6 +1239,7 @@ export async function actualizarGastoFijo(id, patch) {
 }
 
 export async function borrarGastoFijo(id) {
+  exigirGastosFijos();
   if (modoDemo()) {
     state.gastosFijos = (state.gastosFijos || []).filter((g) => g.id !== id);
     notify();

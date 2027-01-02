@@ -175,10 +175,10 @@ test("guardar otra semana recalcula el mes", () => {
 test("gerente y chef no ven nómina ni horas extras", () => {
   const { periodos, lineas } = pack([semana("a", "2026-03-01", "2026-03-07", 7000, 700)]);
   const lista = gastosFijosEfectivos({
-    gastosFijos: fijos.filter((g) => g.concepto !== "Nómina"),
-    periodos, lineas, empleados: [], fecha: new Date(2026, 2, 10), puedeVerNomina: false,
+    gastosFijos: fijos,
+    periodos, lineas, empleados: [], fecha: new Date(2026, 2, 10),
+    puedeVerNomina: false,
+    puedeVerGastosFijos: false,
   });
-  assert.equal(lista.some((g) => g.tipo === "nomina" || g.tipo === "horas_extras"), false);
-  assert.equal(lista.some((g) => g.concepto === "Lic. Gloria"), true);
-  assert.equal(lista.some((g) => g.concepto === "Renta"), true);
+  assert.deepEqual(lista, []);
 });

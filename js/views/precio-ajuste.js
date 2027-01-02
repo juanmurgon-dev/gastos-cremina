@@ -65,6 +65,10 @@ export function montar(el) {
 
   function pintar() {
     if (!store.state.listo) { el.innerHTML = `<div class="vacio">Cargando…</div>`; return; }
+    if (!store.puedeVerGastosFijos()) {
+      el.innerHTML = `<div class="card"><h2>Ajuste de precio</h2><p class="sub" style="margin:0">Esta cuenta usa gastos fijos y solo la ven owner y admin.</p></div>`;
+      return;
+    }
 
     const { desde, fin, m, y } = rangoMes(off);
     const hoy = new Date();
