@@ -55,6 +55,21 @@ test("el adelanto baja el neto y la propina no entra al costo laboral", async ()
   const t = totalesSemana([fila, { ...fila, tipo: "finiquito", sueldo_bruto: 1000, bonos: 0, propinas_pagadas: 0, descuentos_adelantos: 0 }]);
   assert.equal(t.sueldos, 3200);
   assert.equal(t.finiquitos, 1000);
+  assert.equal(t.pagoHorasExtra, 0);
+});
+
+test("las horas extras se pagan aparte de la nómina ordinaria", async () => {
+  const { netoAPagar, gastoOrdinario, totalesSemana, horasExtra, pagoHorasExtra } = await import("../js/nomina-calculo.js");
+  const fila = { sueldo_bruto: 3000, bonos: 200, descuentos_adelantos: 500, propinas_pagadas: 800, horas_extra: 4, pago_horas_extra: 600, tipo: "normal" };
+  assert.equal(horasExtra(fila), 4);
+  assert.equal(pagoHorasExtra(fila), 600);
+  assert.equal(netoAPagar(fila), 3300);
+  assert.equal(gastoOrdinario(fila), 3800);
+  const t = totalesSemana([fila]);
+  assert.equal(t.nominaOrdinaria, 3200);
+  assert.equal(t.pagoHorasExtra, 600);
+  assert.equal(t.horasExtra, 4);
+  assert.equal(t.neto, 3300);
 });
 
 test("una semana guardada sin desglose diario conserva la bolsa", () => {
