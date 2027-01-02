@@ -28,8 +28,8 @@ function semana(id, inicio, fin, base, extras) {
       bonos: 0,
       imss_patronal: 0,
       isn_estatal: 0,
-      monto_horas_extras: extras,
-      horas_extras: extras ? 4 : 0,
+      prestaciones: extras,
+      horas: extras ? 4 : 0,
     },
   };
 }
@@ -49,14 +49,23 @@ test("Lic. Gloria no cuenta como nómina; horas extras sí se reconocen aparte",
 });
 
 test("la nómina base y las horas extras no se mezclan ni duplican el total", () => {
-  const linea = { tipo: "normal", sueldo_bruto: 7000, bonos: 0, imss_patronal: 200, isn_estatal: 50, monto_horas_extras: 800, propinas_pagadas: 300 };
+  const linea = { tipo: "normal", sueldo_bruto: 7000, bonos: 0, imss_patronal: 200, isn_estatal: 50, horas: 4, prestaciones: 800, propinas_pagadas: 300 };
   assert.equal(gastoNominaBase(linea), 7250);
   assert.equal(gastoHorasExtras(linea), 800);
   const tot = totalesSemana([linea]);
   assert.equal(tot.sueldos, 7000);
-  assert.equal(tot.horasExtras, 800);
+  assert.equal(tot.pagoHorasExtra, 800);
+  assert.equal(tot.horasExtra, 4);
   assert.equal(tot.labor, 8050);
   assert.equal(tot.propinasMxn, 300);
+});
+
+test("Gastos Fijos lee las mismas columnas de horas extras que el PDF", () => {
+  const capturada = { tipo: "normal", sueldo_bruto: 3000, bonos: 0, horas_extra: 3, pago_horas_extra: 450 };
+  const guardada = { tipo: "normal", sueldo_bruto: 3000, bonos: 0, horas: 3, prestaciones: 450 };
+  assert.equal(gastoHorasExtras(capturada), 450);
+  assert.equal(gastoHorasExtras(guardada), 450);
+  assert.equal(gastoNominaBase(guardada), 3000);
 });
 
 test("un mes completo usa lo capturado y no el respaldo de gastos fijos", () => {

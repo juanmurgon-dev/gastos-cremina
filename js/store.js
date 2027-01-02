@@ -581,11 +581,6 @@ async function cargarGastosFijos() {
   }
 }
 
-function faltaColumnaExtras(error) {
-  const m = (error && error.message) || "";
-  return /horas_extras|monto_horas_extras|schema cache|column/i.test(m);
-}
-
 async function cargarNominaResumen() {
   if (!esDuenoOAdmin()) {
     state.nominaPeriodos = [];
@@ -593,14 +588,12 @@ async function cargarNominaResumen() {
     state.nominaEmpleados = [];
     return;
   }
-  const [p, e] = await Promise.all([
+  const [p, l, e] = await Promise.all([
     supabase.from("nomina_periodos").select("id, periodo_inicio, periodo_fin, estado"),
+    // Horas extras viven en las columnas que ya usa el PDF: horas y prestaciones.
+    supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, horas, prestaciones, imss_patronal, isn_estatal"),
     supabase.from("nomina_empleados").select("id, nombre, sueldo_semanal_base, activo"),
   ]);
-  let l = await supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, imss_patronal, isn_estatal, horas_extras, monto_horas_extras");
-  if (l.error && faltaColumnaExtras(l.error)) {
-    l = await supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, imss_patronal, isn_estatal");
-  }
   if (!p.error) state.nominaPeriodos = p.data || [];
   if (!l.error) state.nominaLineas = l.data || [];
   if (!e.error) state.nominaEmpleados = e.data || [];
