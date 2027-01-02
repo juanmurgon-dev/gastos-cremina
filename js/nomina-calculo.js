@@ -23,10 +23,30 @@ export function ajusteParaBruto(sueldoBase, dias, bruto) {
   return Math.round(num(bruto)) - sinAjuste;
 }
 
+// Horas extras de la línea. El módulo las guarda en columnas que ya
+// existen (`horas` y `prestaciones`) para no pedir un cambio de esquema.
+// Si la línea trae los campos nuevos, esos mandan.
+export function horasExtra(linea) {
+  if (!linea) return 0;
+  if (linea.horas_extra != null && linea.horas_extra !== "") return Math.max(0, num(linea.horas_extra));
+  return Math.max(0, num(linea.horas));
+}
+
+export function pagoHorasExtra(linea) {
+  if (!linea) return 0;
+  if (linea.pago_horas_extra != null && linea.pago_horas_extra !== "") return Math.max(0, num(linea.pago_horas_extra));
+  return Math.max(0, num(linea.prestaciones));
+}
+
+export function nominaOrdinaria(linea) {
+  return num(linea.sueldo_bruto) + num(linea.bonos);
+}
+
 // Lo que sale de caja por esta persona. El adelanto baja el efectivo,
 // no el gasto de nómina. La propina se paga, pero no es gasto de nómina.
+// Las horas extras sí se pagan y sí son gasto.
 export function netoAPagar(linea) {
-  return num(linea.sueldo_bruto) + num(linea.bonos) - num(linea.descuentos_adelantos);
+  return nominaOrdinaria(linea) + pagoHorasExtra(linea) - num(linea.descuentos_adelantos);
 }
 
 export function totalEmpleado(linea) {
@@ -35,7 +55,7 @@ export function totalEmpleado(linea) {
 
 export function gastoOrdinario(linea) {
   if ((linea.tipo || "normal") === "finiquito") return 0;
-  return num(linea.sueldo_bruto) + num(linea.bonos) + num(linea.imss_patronal) + num(linea.isn_estatal);
+  return nominaOrdinaria(linea) + pagoHorasExtra(linea) + num(linea.imss_patronal) + num(linea.isn_estatal);
 }
 
 export function esFiniquito(linea) {
@@ -153,15 +173,20 @@ export function resumenPuntos(lineas, bolsaMxn) {
 export function totalesSemana(lineas) {
   const xs = lineas || [];
   const ordinarias = xs.filter((l) => !esFiniquito(l));
-  const sueldos = ordinarias.reduce((a, l) => a + num(l.sueldo_bruto) + num(l.bonos), 0);
+  const sueldos = ordinarias.reduce((a, l) => a + nominaOrdinaria(l), 0);
   const carga = ordinarias.reduce((a, l) => a + num(l.imss_patronal) + num(l.isn_estatal), 0);
-  const finiquitos = xs.filter(esFiniquito).reduce((a, l) => a + num(l.sueldo_bruto) + num(l.bonos), 0);
+  const finiquitos = xs.filter(esFiniquito).reduce((a, l) => a + nominaOrdinaria(l), 0);
+  const horasExtraTotal = xs.reduce((a, l) => a + horasExtra(l), 0);
+  const pagoHorasExtraTotal = xs.reduce((a, l) => a + pagoHorasExtra(l), 0);
   const propinasMxn = xs.reduce((a, l) => a + num(l.propinas_pagadas), 0);
   const propinasUsd = xs.reduce((a, l) => a + num(l.propina_usd), 0);
   const adelantos = xs.reduce((a, l) => a + num(l.descuentos_adelantos), 0);
   const neto = xs.reduce((a, l) => a + netoAPagar(l), 0);
   return {
     sueldos,
+    nominaOrdinaria: sueldos,
+    horasExtra: horasExtraTotal,
+    pagoHorasExtra: pagoHorasExtraTotal,
     carga,
     finiquitos,
     propinasMxn,

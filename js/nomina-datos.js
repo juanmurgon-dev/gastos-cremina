@@ -105,6 +105,8 @@ export async function guardarSemana(periodo, lineas) {
       propina_manual: !!l.propina_manual,
       puntos_propina: num(l.puntos_propina),
       horas_turno: num(l.horas_turno) || 8,
+      horas: Math.max(0, num(l.horas_extra != null && l.horas_extra !== "" ? l.horas_extra : l.horas)),
+      prestaciones: Math.max(0, num(l.pago_horas_extra != null && l.pago_horas_extra !== "" ? l.pago_horas_extra : l.prestaciones)),
       bonos: num(l.bonos),
       descuentos_adelantos: num(l.descuentos_adelantos),
       metodo_pago: ["efectivo", "transferencia", "mixto"].includes(l.metodo_pago) ? l.metodo_pago : "efectivo",

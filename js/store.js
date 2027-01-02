@@ -581,7 +581,7 @@ async function cargarNominaResumen() {
   if (!esDuenoOAdmin()) { state.nominaPeriodos = []; state.nominaLineas = []; return; }
   const [p, l] = await Promise.all([
     supabase.from("nomina_periodos").select("id, periodo_inicio, periodo_fin, estado"),
-    supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, imss_patronal, isn_estatal"),
+    supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, horas, prestaciones, imss_patronal, isn_estatal"),
   ]);
   if (!p.error) state.nominaPeriodos = p.data || [];
   if (!l.error) state.nominaLineas = l.data || [];

@@ -674,6 +674,7 @@ img, svg, video, canvas { max-width: 100%; }
 /* ── Nómina ────────────────────────────────────────────────── */
 .nom-barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .nom-barra .btn { width: auto; }
+.nom-barra #nom-pdf { min-height: 40px; }
 .nom-semana { flex: 1 1 220px; min-width: 0; }
 .nom-semana select { width: 100%; }
 .nom-estado { border: 0; cursor: pointer; height: 32px; }
@@ -745,6 +746,7 @@ img, svg, video, canvas { max-width: 100%; }
   .nom-propina-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nom-semana { flex: 1 1 100%; width: 100%; }
   .nom-semana select { width: 100%; max-width: 100%; }
+  .nom-barra #nom-pdf { flex: 1 1 100%; min-height: 44px; }
 }
 @media (min-width: 701px) {
   .nom-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
