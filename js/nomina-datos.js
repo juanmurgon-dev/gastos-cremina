@@ -124,3 +124,10 @@ export async function guardarSemana(periodo, lineas) {
   }
   return id;
 }
+
+// Borra la semana y, en cascada, sus líneas. El catálogo de empleados no se toca.
+export async function borrarSemana(id) {
+  if (!id) throw new Error("Esa semana todavía no está guardada.");
+  const { error } = await supabase.from("nomina_periodos").delete().eq("id", id);
+  if (error) throw error;
+}

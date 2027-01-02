@@ -6,7 +6,6 @@
 // SPLH vienen en rebanadas posteriores.
 import * as store from "../store.js";
 import { money, num, toISO } from "../store.js";
-import { nominaOrdinariaEnMes } from "../nomina-calculo.js";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -66,6 +65,10 @@ export function montar(el) {
 
   function pintar() {
     if (!store.state.listo) { el.innerHTML = `<div class="vacio">Cargando…</div>`; return; }
+    if (!store.puedeVerGastosFijos()) {
+      el.innerHTML = `<div class="card"><h2>Ajuste de precio</h2><p class="sub" style="margin:0">Esta cuenta usa gastos fijos y solo la ven owner y admin.</p></div>`;
+      return;
+    }
 
     const { desde, fin, m, y } = rangoMes(off);
     const hoy = new Date();
@@ -85,14 +88,11 @@ export function montar(el) {
     const insumos = store.lineasEnRango(desdeISO, hastaISO)
       .filter((l) => l.tipo === "costo de venta").reduce((a, l) => a + num(l.monto), 0);
     const comision = S * comisionPct / 100;
-    const gfMes = store.gastoFijoMensual();
+    const gfMes = store.gastoFijoMensual(desde);
     const gfPer = gfMes / diasMes * dias;                       // fijos prorrateados al periodo
-    const nom = nominaOrdinariaEnMes(store.state.nominaPeriodos, store.state.nominaLineas, base.getFullYear(), base.getMonth());
-    const laborMes = nom.hubo
-      ? nom.total
-      : (store.state.gastosFijos || [])
-        .filter((g) => g.activo !== false && RE_NOMINA.test(g.concepto || ""))
-        .reduce((a, g) => a + num(g.monto_mensual), 0);
+    const laborMes = store.gastosFijosDelMes(desde)
+      .filter((g) => g.tipo === "nomina" || g.tipo === "horas_extras" || RE_NOMINA.test(g.concepto || ""))
+      .reduce((a, g) => a + num(g.monto_mensual), 0);
     const laborPer = laborMes / diasMes * dias;
 
     // ── La cuenta (Sección 5 del spec) ──

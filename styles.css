@@ -678,6 +678,20 @@ img, svg, video, canvas { max-width: 100%; }
 .nom-semana { flex: 1 1 220px; min-width: 0; }
 .nom-semana select { width: 100%; }
 .nom-estado { border: 0; cursor: pointer; height: 32px; }
+.gf-mes { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 4px; }
+.gf-mes b { text-transform: capitalize; }
+.gf-fila { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--linea); }
+.gf-quien { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gf-quien b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-tap { background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 44px; justify-content: center; }
+.gf-fila .val { white-space: nowrap; text-align: right; font-weight: 700; }
+.gf-tag { display: inline-flex; align-self: flex-start; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--primary, #0f8a7d); }
+.gf-din { align-items: flex-start; }
+.gf-din .btn { width: auto; flex: none; min-height: 40px; }
+.gf-edit { flex-wrap: wrap; align-items: stretch; }
+.gf-edit .campo { flex: 1 1 140px; margin: 0; }
+.gf-acc { display: flex; gap: 8px; width: 100%; }
+.gf-acc .btn { flex: 1; }
 .nom-estado.pagado { background: var(--success-100); color: var(--success-700); }
 .nom-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 .nom-kpi { background: var(--content1); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 12px 14px; min-width: 0; }
@@ -749,6 +763,7 @@ img, svg, video, canvas { max-width: 100%; }
   .nom-barra #nom-pdf { flex: 1 1 100%; min-height: 44px; }
 }
 @media (min-width: 701px) {
-  .nom-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .nom-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .nom-nomina-campos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nom-areas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

@@ -6,6 +6,8 @@
 //                    ...<div class="l">Costo insumos${info.icono("costoInsumos")}</div>
 // No hace falta enganchar nada más: un listener global abre el modal al tocar.
 
+import * as store from "./store.js";
+
 const EXPL = {
   utilidad: {
     t: "Utilidad estimada",
@@ -102,7 +104,22 @@ function pintarModal(x) {
   bg.addEventListener("click", (e) => { if (e.target === bg) cerrar(); });
   bg.querySelector("[data-cerrar]").addEventListener("click", cerrar);
 }
-function abrir(clave) { if (EXPL[clave]) pintarModal(EXPL[clave]); }
+function abrir(clave) {
+  const x = EXPL[clave];
+  if (!x) return;
+  if ((clave === "utilidad" || clave === "venderDia") && !store.puedeVerGastosFijos()) {
+    pintarModal({
+      t: x.t,
+      q: x.q,
+      c: clave === "utilidad" ? "Venta sin IVA − compras del periodo." : x.c,
+      d: clave === "utilidad"
+        ? "La venta sin IVA es la venta del corte dividida entre 1 más la tasa del restaurante. Si no la cambiaste, la tasa es 8%."
+        : "El % de costo variable se ajusta en tu configuración (por defecto 26%).",
+    });
+    return;
+  }
+  pintarModal(x);
+}
 function abrirTip(x) { if (x) pintarModal(x); }
 
 // Un solo listener global: al tocar cualquier "ⓘ" (ahora o tras re-render), abre.

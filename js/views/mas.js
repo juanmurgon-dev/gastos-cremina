@@ -1,6 +1,7 @@
 // Menú secundario. Inicio, Capturar e Insumos responden el día.
 // Todo lo demás llega desde aquí, y solo si el plan y el rol lo permiten.
 import * as nav from "../nav.js";
+import * as store from "../store.js";
 import { ic } from "../iconos.js";
 import * as ventasHub from "./ventas-hub.js";
 import * as inventario from "./inventario.js";
@@ -33,7 +34,7 @@ function menu(el) {
       ${items.map((d) => `
         <a class="menu-item" href="#/mas/${d.id}">
           <span class="mi-ic">${ic(d.ic, 20)}</span>
-          <span class="mi-tx"><b>${d.titulo}</b><span class="sub">${d.sub}</span></span>
+          <span class="mi-tx"><b>${d.titulo}</b><span class="sub">${d.id === "reportes" && !store.puedeVerGastosFijos() ? "Variables y meta de compras" : d.sub}</span></span>
         </a>`).join("")}
       <button type="button" class="menu-item" id="abrir-ajustes">
         <span class="mi-ic">${ic("ajustes", 20)}</span>

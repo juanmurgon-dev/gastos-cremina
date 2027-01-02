@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>prueba gastos fijos</title>
+  <link rel="stylesheet" href="../styles.css" />
+  <style>
+    body { margin: 0; background: var(--background, #f6f4f1); }
+    #app { max-width: 720px; margin: 0 auto; padding: 16px; }
+    #nomina-demo { max-width: 720px; margin: 0 auto 24px; padding: 0 16px 24px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="nomina-demo"></div>
+  <script>window.PLATIFY_DEMO = true;</script>
+  <script type="module">
+    import * as store from "../js/store.js";
+    import * as gastosFijos from "../js/views/gastos-fijos.js";
+    import { totalesSemana } from "../js/nomina-calculo.js";
+    import { money } from "../js/store.js";
+
+    const rolDemo = new URLSearchParams(location.search).get("rol") || "owner";
+    store.state.listo = true;
+    store.state.rolCargado = true;
+    store.state.multiTenant = true;
+    store.state.miRol = rolDemo;
+    store.state.gastosFijos = [
+      { id: "renta", concepto: "Renta & mantenimiento", monto_mensual: 28000, activo: true },
+      { id: "luz", concepto: "Luz", monto_mensual: 4200, activo: true },
+      { id: "agua", concepto: "Agua", monto_mensual: 900, activo: true },
+      { id: "gas", concepto: "Gas", monto_mensual: 3100, activo: true },
+      { id: "off", concepto: "Fumigación", monto_mensual: 1500, activo: false },
+      { id: "nom", concepto: "Nómina", monto_mensual: 120000, activo: true },
+      { id: "gloria", concepto: "Lic. Gloria", monto_mensual: 4500, activo: true },
+    ];
+    store.state.nominaPeriodos = [
+      { id: "p1", periodo_inicio: "2026-12-21", periodo_fin: "2026-12-27", estado: "pagado" },
+    ];
+    store.state.nominaLineas = [
+      { periodo_id: "p1", tipo: "normal", sueldo_bruto: 18000, bonos: 0, imss_patronal: 0, isn_estatal: 0, horas: 6, prestaciones: 1200 },
+    ];
+    store.state.nominaEmpleados = [
+      { id: "e1", nombre: "Ana", sueldo_semanal_base: 18000, activo: true },
+    ];
+    store.state.cortes = [];
+
+    gastosFijos.montar(document.getElementById("app"));
+
+    const tot = totalesSemana(store.state.nominaLineas);
+    if (!store.puedeVerGastosFijos()) {
+      document.getElementById("nomina-demo").innerHTML = "";
+    } else document.getElementById("nomina-demo").innerHTML = `
+      <div class="card">
+        <h2>Nómina de la semana (datos ficticios)</h2>
+        <div class="nom-kpis">
+          <div class="nom-kpi"><span>Nómina base</span><b>${money(tot.sueldos)}</b></div>
+          <div class="nom-kpi"><span>Horas extras</span><b>${money(tot.pagoHorasExtra)}</b><small>${tot.horasExtra} h</small></div>
+        </div>
+        <p class="sub">Enero 2027 todavía no tiene semanas: Gastos fijos proyecta con la última semana, sin usar el respaldo de $120,000. Lic. Gloria sigue como gasto fijo aparte.</p>
+        <div class="nom-card-grid nom-nomina-campos" style="margin-top:12px">
+          <label>Días<input type="number" value="7" /></label>
+          <label>Sueldo<input type="number" value="18000" /></label>
+          <label>Horas extras<input id="demo-hx" type="number" value="6" /></label>
+          <label>Pago extras<input id="demo-mx" type="number" value="1200" /></label>
+        </div>
+      </div>`;
+  </script>
+</body>
+</html>

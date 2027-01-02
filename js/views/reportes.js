@@ -19,6 +19,11 @@ export function render(el) {
     <div id="rsub"></div>`;
   // Fuera las sub-pestañas que este restaurante no tiene en su plan.
   sub = plan.podarSegmented(el, { variables:"g.variables", fijos:"g.fijos", precio:"g.precio", meta:"g.meta" }, sub);
+  if (!store.puedeVerGastosFijos()) {
+    const fijosBtn = el.querySelector('.segmented button[data-s="fijos"]');
+    if (fijosBtn) fijosBtn.remove();
+    if (sub === "fijos") sub = "variables";
+  }
   const subEl = el.querySelector("#rsub");
   const btns = [...el.querySelectorAll(".segmented button")];
   let limpiar = null;

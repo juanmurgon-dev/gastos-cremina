@@ -7,7 +7,8 @@ import { supabase } from "./supabase-init.js";
 import { rutaDeFoto } from "./foto-ruta.js";
 import { alzasProveedor, buscarDuplicado, claveNombre, sugerenciasDeCompras } from "./captura-ayuda.js";
 import { tasaIvaDe, ventaNetaDe } from "./venta-neta.js";
-import { esConceptoNomina, nominaOrdinariaEnMes } from "./nomina-calculo.js";
+import { gastosFijosEfectivos, totalGastosFijosMes } from "./gastos-fijos-calculo.js";
+import { puedeVerGastosFijos as puedeVerGastosFijosSesion } from "./permisos-gastos.js";
 
 // ── Catálogos (mismos que el bot) ───────────────────────────
 export const AREAS = ["cocina", "barra", "piso", "limpieza", "otro"];
@@ -39,6 +40,7 @@ export const state = {
   gastosFijos: [],
   nominaPeriodos: [],
   nominaLineas: [],
+  nominaEmpleados: [],
   requisiciones: [],
   costosPlatillo: [],   // costo directo por platillo (para el margen)
   recetas: [],          // recetas: platillo/preparación → insumos + cantidad
@@ -501,6 +503,14 @@ export function esDuenoOAdmin() {
   if (!state.multiTenant) return true;
   return state.miRol === "owner" || state.miRol === "admin";
 }
+// Gastos Fijos completo: el mismo candado que nómina.
+export function puedeVerGastosFijos() {
+  return puedeVerGastosFijosSesion({
+    rolCargado: state.rolCargado,
+    multiTenant: state.multiTenant,
+    miRol: state.miRol,
+  });
+}
 // Rol acotado a un área (barista → barra, ayudante → cocina).
 export function miArea() { return state.miArea || ""; }
 export function esDeArea() { return !esJefe() && !!miArea(); }
@@ -568,24 +578,45 @@ async function cargarProductos() {
 }
 
 async function cargarGastosFijos() {
+  if (!puedeVerGastosFijos()) {
+    state.gastosFijos = [];
+    notify();
+    return;
+  }
   const { data, error } = await supabase.from("gastos_fijos").select("*").order("monto_mensual", { ascending: false });
   if (!error && data) {
-    // Aunque la policy todavía no esté aplicada, la pantalla no enseña la
-    // fila de nómina a quien no es owner ni admin.
-    state.gastosFijos = esDuenoOAdmin() ? data : data.filter((g) => !esConceptoNomina(g.concepto));
+    state.gastosFijos = data;
     notify();
   }
 }
 
 async function cargarNominaResumen() {
-  if (!esDuenoOAdmin()) { state.nominaPeriodos = []; state.nominaLineas = []; return; }
-  const [p, l] = await Promise.all([
+  if (!esDuenoOAdmin()) {
+    state.nominaPeriodos = [];
+    state.nominaLineas = [];
+    state.nominaEmpleados = [];
+    return;
+  }
+  const [p, l, e] = await Promise.all([
     supabase.from("nomina_periodos").select("id, periodo_inicio, periodo_fin, estado"),
+    // Horas extras viven en las columnas que ya usa el PDF: horas y prestaciones.
     supabase.from("nomina_lineas").select("periodo_id, tipo, sueldo_bruto, bonos, horas, prestaciones, imss_patronal, isn_estatal"),
+    supabase.from("nomina_empleados").select("id, nombre, sueldo_semanal_base, activo"),
   ]);
   if (!p.error) state.nominaPeriodos = p.data || [];
   if (!l.error) state.nominaLineas = l.data || [];
+  if (!e.error) state.nominaEmpleados = e.data || [];
   notify();
+}
+
+function modoDemo() {
+  return typeof window !== "undefined" && window.PLATIFY_DEMO;
+}
+
+export async function refrescarNominaResumen() {
+  if (modoDemo()) return;
+  try { await cargarNominaResumen(); }
+  catch (_) { /* sin sesión o sin red: se queda el resumen que ya estaba */ }
 }
 
 async function cargarCostosPlatillo() {
@@ -1124,7 +1155,7 @@ export function listasAbiertasRequis() {
 export async function exportarRespaldo() {
   // Ojo: las RECETAS y sus fichas también son trabajo del restaurante y antes
   // no se respaldaban. Las fotos (insumo_fotos) siguen fuera: pesan demasiado.
-  const tablas = ["tickets", "cortes", "gastos_fijos", "productos_venta",
+  const tablas = ["tickets", "cortes", ...(puedeVerGastosFijos() ? ["gastos_fijos"] : []), "productos_venta",
     "modificadores_venta", "combos_venta", "variantes_venta", "requisiciones",
     "costos_platillo", "recetas", "recetas_ficha", "ingredientes_maestro",
     "config", "perfiles"];
@@ -1138,17 +1169,50 @@ export async function exportarRespaldo() {
   return out;
 }
 
-// Suma mensual de los gastos fijos activos.
+function fechaConsulta(fecha) {
+  if (fecha instanceof Date && !isNaN(fecha)) return fecha;
+  if (typeof fecha === "string" && fecha) {
+    const [y, m, d] = String(fecha).slice(0, 10).split("-").map(Number);
+    if (y && m) return new Date(y, m - 1, d || 1);
+  }
+  return new Date();
+}
+
+function optsGastosFijos(fecha) {
+  return {
+    gastosFijos: state.gastosFijos,
+    periodos: state.nominaPeriodos,
+    lineas: state.nominaLineas,
+    empleados: state.nominaEmpleados,
+    fecha: fechaConsulta(fecha),
+    puedeVerNomina: esDuenoOAdmin(),
+    puedeVerGastosFijos: puedeVerGastosFijos(),
+  };
+}
+
+// Lista efectiva del mes: fijos activos, con Nómina y Horas extras dinámicas.
+export function gastosFijosDelMes(fecha = new Date()) {
+  if (!puedeVerGastosFijos()) return [];
+  return gastosFijosEfectivos(optsGastosFijos(fecha));
+}
+
+// Suma mensual de los gastos fijos activos del mes consultado.
 export function gastoFijoMensual(fecha = new Date()) {
-  const nom = nominaOrdinariaEnMes(state.nominaPeriodos, state.nominaLineas, fecha.getFullYear(), fecha.getMonth());
-  const fijos = (state.gastosFijos || [])
-    .filter((g) => g.activo !== false)
-    .filter((g) => !(nom.hubo && esConceptoNomina(g.concepto)))
-    .reduce((a, g) => a + num(g.monto_mensual), 0);
-  return fijos + (nom.hubo ? nom.total : 0);
+  if (!puedeVerGastosFijos()) return 0;
+  return totalGastosFijosMes(optsGastosFijos(fecha));
+}
+
+function exigirGastosFijos() {
+  if (!puedeVerGastosFijos()) throw new Error("Gastos fijos es solo para owner y admin.");
 }
 
 export async function guardarGastoFijo(g) {
+  exigirGastosFijos();
+  if (modoDemo()) {
+    state.gastosFijos = [...(state.gastosFijos || []), { id: "demo-" + Date.now(), concepto: g.concepto || "", monto_mensual: num(g.monto_mensual), activo: true }];
+    notify();
+    return;
+  }
   const { error } = await supabase.from("gastos_fijos").insert({
     concepto: g.concepto || "", categoria: g.categoria || "",
     monto_mensual: num(g.monto_mensual), activo: g.activo !== false
@@ -1158,6 +1222,12 @@ export async function guardarGastoFijo(g) {
 }
 
 export async function actualizarGastoFijo(id, patch) {
+  exigirGastosFijos();
+  if (modoDemo()) {
+    state.gastosFijos = (state.gastosFijos || []).map((g) => g.id === id ? { ...g, ...patch, monto_mensual: "monto_mensual" in patch ? num(patch.monto_mensual) : g.monto_mensual } : g);
+    notify();
+    return;
+  }
   const p = {};
   if ("concepto" in patch) p.concepto = patch.concepto;
   if ("categoria" in patch) p.categoria = patch.categoria;
@@ -1169,6 +1239,12 @@ export async function actualizarGastoFijo(id, patch) {
 }
 
 export async function borrarGastoFijo(id) {
+  exigirGastosFijos();
+  if (modoDemo()) {
+    state.gastosFijos = (state.gastosFijos || []).filter((g) => g.id !== id);
+    notify();
+    return;
+  }
   const { error } = await supabase.from("gastos_fijos").delete().eq("id", id);
   if (error) throw error;
   await cargarGastosFijos();
